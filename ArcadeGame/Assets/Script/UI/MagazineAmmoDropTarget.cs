@@ -1,12 +1,13 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 [DisallowMultipleComponent]
 [RequireComponent(typeof(MagazineItemView))]
-public sealed class MagazineAmmoDropTarget : MonoBehaviour
+public sealed class MagazineAmmoDropTarget : MonoBehaviour,IPointerClickHandler
 {
     [SerializeField] private MagazineInventoryPresenter presenter;
     [SerializeField] private MagazinePackingController packingController;
-
+    [SerializeField] private MagazineAmmoMenu ammoMenu;
     private MagazineItemView _view;
 
     private void Awake()
@@ -58,5 +59,22 @@ public sealed class MagazineAmmoDropTarget : MonoBehaviour
         }
 
         return false;
+    }
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (!isActiveAndEnabled ||
+            eventData.button != PointerEventData.InputButton.Right ||
+            eventData.dragging ||
+            ammoMenu == null ||
+            _view == null ||
+            ItemDrag.CurrrentlyDraggedItem != null)
+        {
+            return;
+        }
+
+        ammoMenu.Open(
+            _view,
+            eventData.position,
+            eventData.pressEventCamera);
     }
 }
