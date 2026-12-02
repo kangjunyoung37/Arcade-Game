@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 [DisallowMultipleComponent]
-[RequireComponent(typeof(Button))]
+[RequireComponent(typeof(Button), typeof(LayoutElement))]
 public sealed class AmmoMenuRow : MonoBehaviour
 {
     private const string CountFormat = "{0}발";
@@ -14,7 +14,7 @@ public sealed class AmmoMenuRow : MonoBehaviour
     private Button _button;
     private MagazineAmmoMenu _menu;
     private LooseAmmoStack _source;
-
+    private LayoutElement _layout;
     public int AmmoIndex { get; private set; }
     public LooseAmmoStack Source => _source;
 
@@ -28,6 +28,8 @@ public sealed class AmmoMenuRow : MonoBehaviour
 
         if (countText != null)
             countText.raycastTarget = false;
+
+        _layout = GetComponent<LayoutElement>();
     }
 
     public void Bind(MagazineAmmoMenu menu, int ammoIndex, LooseAmmoStack source)
@@ -64,6 +66,25 @@ public sealed class AmmoMenuRow : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// InsertButton과 같은 크기를 레이아웃에 요청합니다.
+    /// </summary>
+    public void SetRowSize(Vector2 size)
+    {
+        if (_layout == null)
+            return;
+
+        _layout.ignoreLayout = false;
+
+        _layout.minWidth = size.x;
+        _layout.preferredWidth = size.x;
+        _layout.flexibleWidth = 0f;
+
+        _layout.minHeight = size.y;
+        _layout.preferredHeight = size.y;
+        _layout.flexibleHeight = 0f;
+    }
+    
     private void HandleClick()
     {
         if (_menu != null)
