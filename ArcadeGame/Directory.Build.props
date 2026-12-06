@@ -1,0 +1,11 @@
+<Project>
+  <!-- Unity-generated projects set intermediate paths before the SDK assigns
+       its default Configuration. Keep direct project loads and solution
+       restores on the same path without editing generated .csproj files. -->
+  <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/ProjectSettings/ProjectVersion.txt')">
+    <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
+    <BaseIntermediateOutputPath>Temp/obj/$(Configuration)/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <IntermediateOutputPath>$(BaseIntermediateOutputPath)</IntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+</Project>

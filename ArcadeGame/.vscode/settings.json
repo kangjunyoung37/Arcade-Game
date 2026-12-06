@@ -56,5 +56,16 @@
         "temp/": true,
         "Temp/": true
     },
-    "dotnet.defaultSolution": "ArcadeGame.sln"
+    "dotnet.defaultSolution": "ArcadeGame.sln",
+    "[csharp]": {
+        "editor.semanticHighlighting.enabled": true,
+        "editor.quickSuggestions": {
+            "other": true,
+            "comments": false,
+            "strings": false
+        },
+        "editor.suggestOnTriggerCharacters": true,
+        "editor.snippetSuggestions": "inline"
+    },
+    "git.ignoreLimitWarning": true
 }

@@ -49,6 +49,7 @@ public sealed class PlayerWeapon : MonoBehaviour
     public int TotalLoadedRounds => MagazineCount + ChamberCount;
 
     public bool IsReloading => _reloadSlot != null || _usesInventoryReload;
+    public bool ReloadStartedWithEmptyChamber { get; private set; }
 
     //탄창이 바뀌었음을 입력 컨트롤러가 감지할 때 사용합니다.
     public uint MagazineRevision { get; private set; }
@@ -298,7 +299,8 @@ public sealed class PlayerWeapon : MonoBehaviour
 
         _reloadSlot = sourceSlot;
 
-        _reloadDuration = Mathf.Max( WeaponData.MinimumShotInterval, weaponData.reloadTime);
+        ReloadStartedWithEmptyChamber = ChamberCount == 0;
+        _reloadDuration = Mathf.Max(WeaponData.MinimumShotInterval, weaponData.reloadTime);
 
         _remainingReloadTime = _reloadDuration;
         return true;
@@ -407,7 +409,8 @@ public sealed class PlayerWeapon : MonoBehaviour
         
         if (!_inventoryReload.TryPrepareForWeapon( this, inventory, inventoryIndex, view, drag, returnContainer))
             return false;
-
+            
+        ReloadStartedWithEmptyChamber = ChamberCount == 0;
         _usesInventoryReload = true;
 
         _reloadDuration = Mathf.Max(WeaponData.MinimumShotInterval, weaponData.reloadTime);
