@@ -39,9 +39,6 @@ public sealed class PlayerWeaponAnimationPresenter : MonoBehaviour
 
     private void OnDisable()
     {
-        if (_ready)
-            SetState(IdleHash, true);
-
         Unsubscribe();
 
         _ready = false;
