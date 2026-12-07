@@ -1,0 +1,37 @@
+fileFormatVersion: 2
+guid: 0fdcdea1d6b25d6085044eccce991cc2
+TextureImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 12
+  mipmaps:
+    enableMipMap: 1
+    sRGBTexture: 0
+  bumpmap:
+    convertToNormalMap: 0
+    heightScale: 0.25
+  isReadable: 0
+  textureType: 1
+  textureShape: 1
+  alphaSource: 0
+  alphaIsTransparency: 0
+  nPOTScale: 0
+  maxTextureSize: 4096
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 1
+    aniso: 2
+    wrapU: 0
+    wrapV: 0
+    wrapW: 0
+  platformSettings:
+  - serializedVersion: 3
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 4096
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 65
+    overridden: 0
+  userData:
+  assetBundleName:
+  assetBundleVariant:
