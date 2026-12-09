@@ -71,6 +71,7 @@ public class Character : MonoBehaviour
     private float _lastDodgeTime;
     public bool CanUseWeapon => isActiveAndEnabled &&_sceneReferencesBound && !_isRunning && !_isDodging;
     private bool IsReloading => _playerWeapon != null && _playerWeapon.IsReloading;
+    public bool IsDodging => _isDodging;
     private void Awake()
     {
         _health = GetComponent<HealthSystem>();

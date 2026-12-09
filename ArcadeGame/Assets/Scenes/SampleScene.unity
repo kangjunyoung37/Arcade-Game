@@ -3656,7 +3656,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   gameManager: {fileID: 1450065491}
-  playerPrefab: {fileID: 1776888529253792984, guid: f48f63c3650260d4a95c36498c490cb4, type: 3}
+  playerPrefab: {fileID: 4709766779282752295, guid: 06a85ad329650d547a467ebe66dec363, type: 3}
   sceneBindings: {fileID: 499670994}
   spawnPoints:
   - {fileID: 1193320898}
