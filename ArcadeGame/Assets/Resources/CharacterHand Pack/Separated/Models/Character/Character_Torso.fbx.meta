@@ -1,9 +1,14 @@
 fileFormatVersion: 2
-guid: 6bef1a2f5cc89044cb9cf30edd766d17
+guid: 2b06f76e80beaae48bebae0b9c87b990
 ModelImporter:
   serializedVersion: 22200
   internalIDToNameTable: []
-  externalObjects: {}
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Character_Torso_Surface
+    second: {fileID: 2100000, guid: 5f85889d2d3657b48d13fb1b9e288e11, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0
