@@ -89,7 +89,11 @@ public sealed class AmmoItemView : MonoBehaviour
     {
         if (_stack == null)
             return;
-
+        if (_stack.IsEmpty)
+        {
+            Destroy(gameObject);
+            return;
+        }
         BulletData data = _stack.Ammo;
 
         if (iconImage != null)

@@ -5,6 +5,15 @@ using UnityEngine;
 public sealed class MagazinePackingController : MonoBehaviour
 {
     private const float MinimumSecondsPerRound = 0.05f;
+    
+    public enum PackingEndReason
+    {
+        None,
+        MagazineFull,
+        AmmoDepleted,
+        Cancelled,
+        Invalidated
+    }
 
     [Header("References")]
     [SerializeField] private MagazineInventoryPresenter presenter;
@@ -37,11 +46,10 @@ public sealed class MagazinePackingController : MonoBehaviour
     public event Action StateChanged;
 
     private bool IsInventoryOpen => inventoryWindow != null && inventoryWindow.activeInHierarchy;
+    public PackingEndReason LastEndReason { get; private set; }
 
-    
     // 선택한 탄약 묶음으로 선택한 탄창을 채웁니다.
-    // 시작할 때는 탄약을 소비하지 않습니다.
-  
+    // 시작할 때는 탄약을 소비하지 않습니다.  
     public bool TryStartPacking( int magazineIndex, int ammoStackIndex)
     {
         if (!isActiveAndEnabled || IsPacking || _isTransferring || !IsInventoryOpen || Time.timeScale <= 0f || presenter == null)
@@ -84,7 +92,7 @@ public sealed class MagazinePackingController : MonoBehaviour
         _roundDuration = Mathf.Max(MinimumSecondsPerRound, secondsPerRound);
 
         _remainingSeconds = _roundDuration;
-
+        LastEndReason = PackingEndReason.None;
         StateChanged?.Invoke();
         return true;
     }
@@ -109,7 +117,7 @@ public sealed class MagazinePackingController : MonoBehaviour
 
         if (!CanContinuePacking())
         {
-            CancelPacking();
+            FinishPacking(!IsInventoryOpen ? PackingEndReason.Cancelled : PackingEndReason.Invalidated);
             return;
         }
 
@@ -147,14 +155,27 @@ public sealed class MagazinePackingController : MonoBehaviour
         if (!IsPacking)
             return;
 
-        if (!loaded || !CanContinuePacking())
-            CancelPacking();
+        if (!loaded)
+        {
+            FinishPacking(PackingEndReason.Invalidated);
+            return;
+        }
+
+        // 마지막 한 발로 둘 다 충족하면 탄창 가득 참을 우선 표시합니다.
+        if (_target.IsFull)
+            FinishPacking(PackingEndReason.MagazineFull);
+        else if (_source.IsEmpty)
+            FinishPacking(PackingEndReason.AmmoDepleted);
+        else if (!CanContinuePacking())
+            FinishPacking(!IsInventoryOpen
+                ? PackingEndReason.Cancelled
+                : PackingEndReason.Invalidated);
     }
 
 
     // 완료, 취소 시 두 아이템의 예약을 모두 해제합니다.
     // 이미 옮긴 탄약은 그대로 유지합니다.
-    public void CancelPacking()
+    private void FinishPacking(PackingEndReason reason)
     {
         if (!IsPacking)
             return;
@@ -175,10 +196,13 @@ public sealed class MagazinePackingController : MonoBehaviour
 
         if (source != null)
             source.ReleaseReservation(this);
-
+        LastEndReason = reason;
         StateChanged?.Invoke();
     }
-
+    public void CancelPacking()
+    {
+        FinishPacking(PackingEndReason.Cancelled);
+    }
     private void OnDisable()
     {
         CancelPacking();
