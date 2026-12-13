@@ -69,9 +69,31 @@ public class Character : MonoBehaviour
     private Vector3 _moveDirection;
     private float _rotateSpeed = 15f;
     private float _lastDodgeTime;
+    private const float RunMotionThreshold = 0.05f;
     public bool CanUseWeapon => isActiveAndEnabled &&_sceneReferencesBound && !_isRunning && !_isDodging;
     private bool IsReloading => _playerWeapon != null && _playerWeapon.IsReloading;
     public bool IsDodging => _isDodging;
+    public bool IsRunning => _isRunning;
+    public bool IsRunningMotion
+    {
+        get
+        {
+            if (!isActiveAndEnabled ||
+                !_isRunning ||
+                _isDodging ||
+                _characterControllercc == null ||
+                !_characterControllercc.enabled)
+            {
+                return false;
+            }
+
+            Vector3 velocity = _characterControllercc.velocity;
+            velocity.y = 0f;
+
+            return velocity.sqrMagnitude >
+                RunMotionThreshold * RunMotionThreshold;
+        }
+    }
     private void Awake()
     {
         _health = GetComponent<HealthSystem>();

@@ -9,30 +9,21 @@ public sealed class PlayerLocomotionAnimation : MonoBehaviour
     private const float Epsilon = 0.0001f;
     private const int BaseLayer = 0;
 
-    private static readonly int MoveXHash =
-        Animator.StringToHash("MoveX");
+    private static readonly int MoveXHash = Animator.StringToHash("MoveX");
 
-    private static readonly int MoveZHash =
-        Animator.StringToHash("MoveZ");
+    private static readonly int MoveZHash = Animator.StringToHash("MoveZ");
 
-    private static readonly int GaitSpeedHash =
-        Animator.StringToHash("GaitSpeed");
+    private static readonly int GaitSpeedHash = Animator.StringToHash("GaitSpeed");
 
-    private static readonly int TurnLeftTimeHash =
-        Animator.StringToHash("TurnLeftTime");
+    private static readonly int TurnLeftTimeHash = Animator.StringToHash("TurnLeftTime");
 
-    private static readonly int TurnRightTimeHash =
-        Animator.StringToHash("TurnRightTime");
+    private static readonly int TurnRightTimeHash = Animator.StringToHash("TurnRightTime");
 
-    private static readonly int LocomotionHash =
-        Animator.StringToHash("Base Layer.Locomotion");
+    private static readonly int LocomotionHash = Animator.StringToHash("Base Layer.Locomotion");
 
-    private static readonly int TurnLeftHash =
-        Animator.StringToHash("Base Layer.TurnLeft");
+    private static readonly int TurnLeftHash = Animator.StringToHash("Base Layer.TurnLeft");
 
-    private static readonly int TurnRightHash =
-        Animator.StringToHash("Base Layer.TurnRight");
-
+    private static readonly int TurnRightHash = Animator.StringToHash("Base Layer.TurnRight");
     [Header("References")]
     [SerializeField] private Animator locomotionAnimator;
 
@@ -233,6 +224,7 @@ public sealed class PlayerLocomotionAnimation : MonoBehaviour
             _lowerYaw = Mathf.MoveTowardsAngle(
                 _lowerYaw, aimYaw, movingAlignSpeed * dt);
 
+            
             ApplyLowerYaw(aimYaw);
             UpdateWalking(velocity, speed, dt);
         }

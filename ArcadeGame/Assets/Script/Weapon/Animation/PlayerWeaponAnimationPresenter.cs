@@ -17,12 +17,17 @@ public sealed class PlayerWeaponAnimationPresenter : MonoBehaviour
     private static readonly int EmptyReloadHash = Animator.StringToHash("Base Layer.EmptyReload");
 
     private static readonly int ActionTimeHash = Animator.StringToHash("ActionTime");
+    private static readonly int RunHash = Animator.StringToHash("Base Layer.Run");
 
     [Header("References")]
     [SerializeField] private PlayerWeapon weapon;
     [SerializeField] private Animator handsAnimator;
     [SerializeField] private Animator weaponAnimator;
     [SerializeField] private WeaponAnimationProfile profile;
+    
+    [Header("Locomotion")]
+    [SerializeField] private Character character;
+    [SerializeField, Min(0f)] private float runTransitionDuration = 0.12f;
 
     private PlayerWeapon _subscribedWeapon;
 
@@ -31,7 +36,7 @@ public sealed class PlayerWeaponAnimationPresenter : MonoBehaviour
     private bool _playingFire;
     private bool _restartFire;
     private bool _ready;
-
+    private bool _hasRunState;
     private void OnEnable()
     {
         Bind(weapon, weaponAnimator, profile);
@@ -89,6 +94,7 @@ public sealed class PlayerWeaponAnimationPresenter : MonoBehaviour
             ReportConfigurationError();
             return false;
         }
+        _hasRunState = handsAnimator.HasState(LayerIndex, RunHash);
 
         _ready = true;
         _currentStateHash = 0;
@@ -157,7 +163,9 @@ public sealed class PlayerWeaponAnimationPresenter : MonoBehaviour
         }
 
         // 사격 종료, 재장전 완료·취소 시 대기로 복귀합니다.
-        SetState(IdleHash);
+        bool shouldRun = _hasRunState && character != null && character.IsRunningMotion;
+
+        SetState(shouldRun ? RunHash : IdleHash);
     }
 
     private void HandleFired(Vector3 position, float spread)
@@ -187,8 +195,30 @@ public sealed class PlayerWeaponAnimationPresenter : MonoBehaviour
         if (handsAnimator == null || weaponAnimator == null)
             return;
 
-        handsAnimator.Play(stateHash, LayerIndex, 0f);
-        weaponAnimator.Play(stateHash, LayerIndex, 0f);
+        bool enteringRun = stateHash == RunHash;
+        bool leavingRun = _currentStateHash == RunHash;
+
+        bool blendRun = !forceRestart && (enteringRun || (leavingRun && stateHash == IdleHash));
+
+        // 손 애니메이션
+        if (blendRun)
+        {
+            handsAnimator.CrossFadeInFixedTime(stateHash, runTransitionDuration, LayerIndex, 0f);
+        }
+        else
+        {
+            handsAnimator.Play(stateHash, LayerIndex, 0f);
+        }
+
+        // 달리기 중에는 무기 Animator의 Idle 유지
+        int weaponStateHash = enteringRun ? IdleHash : stateHash;
+
+        int previousWeaponStateHash = leavingRun ? IdleHash : _currentStateHash;
+
+        if (forceRestart || previousWeaponStateHash != weaponStateHash)
+        {
+            weaponAnimator.Play(weaponStateHash, LayerIndex, 0f);
+        }
 
         _currentStateHash = stateHash;
     }
