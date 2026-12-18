@@ -6,6 +6,6 @@ AnimatorOverrideController:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: AOC_EnemyLocomotion
-  m_Controller: {fileID: 0}
+  m_Name: AOC_Player
+  m_Controller: {fileID: 9100000, guid: 792962e78eb896e49abd87ad05a17ae4, type: 2}
   m_Clips: []

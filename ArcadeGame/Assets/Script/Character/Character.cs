@@ -73,6 +73,7 @@ public class Character : MonoBehaviour
     public bool CanUseWeapon => isActiveAndEnabled &&_sceneReferencesBound && !_isRunning && !_isDodging;
     private bool IsReloading => _playerWeapon != null && _playerWeapon.IsReloading;
     public bool IsDodging => _isDodging;
+    public Vector3 MoveDirection => _moveDirection;
     public bool IsRunning => _isRunning;
     public bool IsRunningMotion
     {
