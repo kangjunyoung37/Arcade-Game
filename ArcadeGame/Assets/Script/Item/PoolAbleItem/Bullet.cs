@@ -105,31 +105,82 @@ public class Bullet : PoolAble , IUpdateable
     private void HitCheck(float deltaTime)
     {
         float distanceThisFrame = speed * deltaTime;
-        if (Physics.Raycast(_previousPosition, transform.forward, out RaycastHit hit, distanceThisFrame, hitMask))
+
+        if (!Physics.Raycast(_previousPosition, transform.forward, out RaycastHit hit, distanceThisFrame, hitMask))
         {
-            if (hit.collider.TryGetComponent(out HealthSystem healthSystem))
-            {
-                if (healthSystem.isInvincible)
-                    return;
-                DamageInfo damageInfo = new DamageInfo
-                {
-                    damage = bulletData.damage
-                };
-                healthSystem.TakeDamage(damageInfo);
-            }
-            Spawn_VFX(hit);
-            
-            _isDead = true;
-            transform.position = hit.point;
-            if(_trail != null)
-                _trail.emitting = false;
-            if(_meshRenderer != null)
-                _meshRenderer.enabled = false;
-            
-            _remainingReturnDelay = _trail != null ? _trail.time : 0f;    
+            return;
         }
+
+        // 실제 피해 및 충돌 이펙트 처리
+        if (!TryApplyImpact(hit))
+            return;
+
+        // 총알 이동 종료
+        _isDead = true;
+
+        transform.position = hit.point;
+
+        // 궤적 방출 중지
+        if (_trail != null)
+            _trail.emitting = false;
+
+        // 총알 모델 숨기기
+        if (_meshRenderer != null)
+            _meshRenderer.enabled = false;
+
+        // 남아 있는 궤적이 사라진 후 풀 반환
+        _remainingReturnDelay =
+            _trail != null ? _trail.time : 0f;
     }
 
+    private bool TryApplyImpact(RaycastHit hit)
+    {
+        Collider hitCollider = hit.collider;
+
+        if (hitCollider == null || bulletData == null)
+            return false;
+
+        // 피해를 받을 수 있는 대상인지 확인
+        if (hitCollider.TryGetComponent(out HealthSystem healthSystem))
+        {
+            // 무적 대상은 기존 피해 처리 규칙 유지
+            if (healthSystem.isInvincible)
+                return false;
+
+            DamageInfo damageInfo = new DamageInfo
+            {
+                damage = bulletData.damage,
+                hitPoint = hit.point,
+                hitNormal = hit.normal
+            };
+
+            healthSystem.TakeDamage(damageInfo);
+        }
+
+        // 충돌한 표면에 맞는 이펙트 생성
+        Spawn_VFX(hit);
+
+        return true;
+    }
+    public void ResolveMuzzleHit(RaycastHit hit)
+    {
+        // 실제 투사체를 발사하지 않고 충돌 결과만 처리
+        TryApplyImpact(hit);
+
+        // 이전에 사용한 궤적이 남지 않도록 초기화
+        if (_trail != null)
+        {
+            _trail.emitting = false;
+            _trail.Clear();
+        }
+
+        // 총알 모델 숨기기
+        if (_meshRenderer != null)
+            _meshRenderer.enabled = false;
+
+        // 비행하지 않으므로 즉시 풀 반환
+        ReturnToPool();
+    }
     private void Spawn_VFX(RaycastHit hit)
     {
         if (hit.collider.TryGetComponent(out SurfaceProp hitSurface))

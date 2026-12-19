@@ -7,16 +7,15 @@ using Random = UnityEngine.Random;
 
 
 [RequireComponent(typeof(CharacterController))]
+[RequireComponent(typeof(PlayerAimController))]
 public class Character : MonoBehaviour
 {
     private const string RunInputName = "Run";
     private const int AimMouseButton = 1;
-    private const float AimRayDistance = 100f;
     private const float MinimumLookDirectionSqrMagnitude = 0.01f;
 
     [Header("CrossHair")]
     public Crosshair crosshair;
-    public LayerMask groundLayer;
     
     [Header("Gravity")] 
     public float gravity = -15f;
@@ -32,6 +31,11 @@ public class Character : MonoBehaviour
     public Transform cameraTarget;
     public float aimCameraDistance = 4.0f;
     public float aimCameraSpeed = 5f;
+    [Header("Aim Rotation")]
+
+    [Tooltip("초당 캐릭터가 회전할 수 있는 최대 각도")]
+    [SerializeField, Min(1f)]
+    private float aimRotationSpeed = 1080f;
 
     [Header("Dodge Settings")]
     public float dodgeSpeed = 15f;
@@ -60,6 +64,7 @@ public class Character : MonoBehaviour
     private CharacterController _characterControllercc;
     private CinemachineImpulseSource _impulseSource;
     private PlayerWeapon _playerWeapon;
+    private PlayerAimController _aimController;
     
     //Variable
     private bool _isAiming = false;
@@ -73,8 +78,8 @@ public class Character : MonoBehaviour
     public bool CanUseWeapon => isActiveAndEnabled &&_sceneReferencesBound && !_isRunning && !_isDodging;
     private bool IsReloading => _playerWeapon != null && _playerWeapon.IsReloading;
     public bool IsDodging => _isDodging;
-    public Vector3 MoveDirection => _moveDirection;
     public bool IsRunning => _isRunning;
+     public Vector3 MoveDirection => _moveDirection;
     public bool IsRunningMotion
     {
         get
@@ -101,6 +106,7 @@ public class Character : MonoBehaviour
         _characterControllercc = GetComponent<CharacterController>();
         _impulseSource = GetComponent<CinemachineImpulseSource>();
         _playerWeapon = GetComponent<PlayerWeapon>();
+        TryGetComponent(out _aimController);
         if (_health is not null)
         {
             _health.onDied += HandleDeath;
@@ -141,6 +147,12 @@ public class Character : MonoBehaviour
         if (!_isDodging)
         {
             CharacterMovement();
+
+            if (_aimController != null)
+            {
+                _aimController.UpdateAimPoint(Input.mousePosition);
+            }
+
             HandleAimAndCamera();
         }
         Dodge();
@@ -163,6 +175,9 @@ public class Character : MonoBehaviour
         mainCamera = gameplayCamera;
         crosshair = sceneCrosshair;
         cameraTarget = sceneAimTarget;
+
+        if (_aimController != null)
+            _aimController.BindCamera(gameplayCamera);
 
         cameraTarget.position = transform.position;
 
@@ -205,44 +220,40 @@ public class Character : MonoBehaviour
 
     private void HandleAimAndCamera()
     {
-        if (mainCamera == null)
-            return;
-
         Vector3 targetLookDirection = Vector3.zero;
         Vector3 targetCameraPosition = transform.position;
 
-        Ray ray = mainCamera.ScreenPointToRay(Input.mousePosition);
-
-        if (Physics.Raycast( ray, out RaycastHit hit, AimRayDistance, groundLayer))
+        // 마우스 조준 방향 및 총구 보정 방향 계산
+        if (_aimController != null && _aimController.TryGetAimDirections(out Vector3 toAimPoint, out Vector3 facingDirection))
         {
-            Vector3 hitPoint = hit.point;
-            hitPoint.y = transform.position.y;
+            // 총구 위치를 고려한 캐릭터 회전 방향
+            targetLookDirection = facingDirection;
 
-            Vector3 direction = hitPoint - transform.position;
-
-            targetLookDirection = direction;
-
+            // 카메라는 보정하지 않은 마우스 방향을 사용
             if (!IsReloading)
             {
-                targetCameraPosition += Vector3.ClampMagnitude( direction, aimCameraDistance);
+                targetCameraPosition += Vector3.ClampMagnitude(toAimPoint, aimCameraDistance);
             }
         }
 
+        // 달리기 중에는 이동 방향을 바라봄
         if (_isRunning)
-            targetLookDirection = _moveDirection;
-
-        targetLookDirection.y = 0f;
-
-        if (targetLookDirection.sqrMagnitude > MinimumLookDirectionSqrMagnitude)
         {
-            Quaternion targetRotation = Quaternion.LookRotation(targetLookDirection);
-
-            transform.rotation = Quaternion.Slerp( transform.rotation, targetRotation, _rotateSpeed * Time.deltaTime);
+            targetLookDirection = _moveDirection;
         }
 
+        // 캐릭터 회전
+        if (targetLookDirection.sqrMagnitude > MinimumLookDirectionSqrMagnitude)
+        {
+            Quaternion targetRotation = Quaternion.LookRotation(targetLookDirection, Vector3.up);
+
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRotation, aimRotationSpeed * Time.deltaTime);
+        }
+
+        // 카메라 이동
         if (cameraTarget != null)
         {
-            cameraTarget.position = Vector3.Lerp( cameraTarget.position, targetCameraPosition, aimCameraSpeed * Time.deltaTime);
+            cameraTarget.position = Vector3.Lerp(cameraTarget.position, targetCameraPosition, aimCameraSpeed * Time.deltaTime);
         }
     }
   

@@ -7,11 +7,33 @@ public sealed class PlayerWeapon : MonoBehaviour
     private const string BulletPoolKey = "Bullet";
     private const string CasingPoolKey = "Casing";
     private const float SpreadRecoveryDelayMultiplier = 1.5f;
+    private const float MinimumMuzzlePathSqr = 0.0001f;
 
     [Header("Weapon")]
     [SerializeField] private WeaponData weaponData;
     [SerializeField] private Transform muzzle;
+   
+    [Header("Muzzle Obstruction")]
+    [Tooltip("발사 전 충돌 검사를 시작할 가슴 중앙 위치")]
+    [SerializeField] private Transform shotOrigin;
 
+    [Tooltip("발사 시작점이 충돌체 내부에 있는지 검사하는 반경")]
+    [SerializeField, Min(0.001f)] private float originCheckRadius = 0.02f;
+
+    [Header("Shot Direction")]
+    [Tooltip("총구 기준 캐릭터 정면으로 확보해야 하는 최소 발사 거리")]
+    [SerializeField, Min(0.01f)]
+    private float minimumForwardShotDistance = 0.1f;
+    [Tooltip("근거리 정면 사격에서 마우스 조준으로 전환하는 거리")]
+    [SerializeField, Min(0.01f)] private float closeRangeBlendDistance = 0.8f;
+    #if UNITY_EDITOR
+    [Header("Shot Debug")]
+    [SerializeField] private bool drawShotDirection = true;
+
+    [SerializeField, Min(0.1f)]
+    private float debugShotDuration = 1f;
+    #endif
+    
     [Header("Casing")]
     [Tooltip("비워 두면 총구 위치에서 배출합니다.")]
     [SerializeField] private Transform casingEjectPoint;
@@ -147,65 +169,243 @@ public sealed class PlayerWeapon : MonoBehaviour
         CurrentSpread = Mathf.MoveTowards( Mathf.Clamp(CurrentSpread, baseSpread, maximumSpread), baseSpread, Mathf.Max(0f, weaponData.recoveryRate) * Time.deltaTime);
     }
 
+    private bool TryGetShotDirection(Vector3 shotPosition, Vector3 aimPoint, bool useForwardDirection, out Vector3 shotDirection)
+    {
+        Vector3 forward = transform.forward;
+
+        shotDirection = forward;
+
+        // 1. 캐릭터 중심에 마우스가 있는 경우
+        if (useForwardDirection)
+            return true;
+
+        // 2. 캐릭터 중심에서 조준 지점까지의 방향
+        Vector3 rootToTarget = aimPoint - transform.position;
+
+        rootToTarget.y = 0f;
+
+        // 캐릭터 뒤쪽을 향해 사격하는 것 방지
+        float rootForwardDistance = Vector3.Dot(forward, rootToTarget);
+
+        if (rootForwardDistance <= 0f)
+            return false;
+
+        // 3. 실제 총구에서 마우스까지의 방향
+        Vector3 muzzleToTarget = aimPoint - shotPosition;
+
+        float muzzleForwardDistance = Vector3.Dot(forward, muzzleToTarget);
+
+        // 4. 총구보다 가까우면 정면 발사
+        if (muzzleForwardDistance <= minimumForwardShotDistance)
+            return true;
+
+        // 5. 원래 마우스 조준 방향
+        Vector3 targetDirection = muzzleToTarget.normalized;
+
+        float fullAimDistance = minimumForwardShotDistance + closeRangeBlendDistance;
+
+        // 6. 충분히 멀면 기존 조준 방향 사용
+        if (muzzleForwardDistance >= fullAimDistance)
+        {
+            shotDirection = targetDirection;
+            return true;
+        }
+
+        // 7. 근거리 보정 비율 계산
+        float blend = Mathf.InverseLerp(minimumForwardShotDistance, fullAimDistance, muzzleForwardDistance);
+
+        // 전환 시작과 끝을 부드럽게 처리
+        blend = Mathf.SmoothStep(0f, 1f, blend);
+
+        // 8. 정면 방향과 마우스 방향 혼합
+        shotDirection = Vector3.Lerp(forward, targetDirection, blend).normalized;
+
+        return true;
+    }
+    private bool TryGetMuzzleHit(Vector3 origin, Vector3 muzzlePosition, LayerMask hitMask, out RaycastHit hit)
+    {
+        hit = default;
+
+        // 몸통에서 실제 총구까지의 벡터
+        Vector3 path = muzzlePosition - origin;
+
+        float distanceSqr = path.sqrMagnitude;
+
+        if (distanceSqr <= MinimumMuzzlePathSqr)
+            return false;
+
+        float distance = Mathf.Sqrt(distanceSqr);
+
+        Vector3 direction = path / distance;
+
+        // 몸통부터 총구까지 가장 가까운 충돌체 검사
+        return Physics.Raycast(origin, direction, out hit, distance, hitMask, QueryTriggerInteraction.Ignore);
+    }
 
     // 실제 총알 한 발을 발사합니다.
-    public bool TryFire()
+    public bool TryFire(Vector3 aimPoint, bool useForwardDirection = false)
     {
-        if (!CanOperateAmmo || IsReloading || Time.deltaTime <= 0f || muzzle == null || _pool == null || !_pool.IsReady || GameManager.Instance == null)
+        if (!CanOperateAmmo ||
+            IsReloading ||
+            Time.deltaTime <= 0f ||
+            muzzle == null ||
+            shotOrigin == null ||
+            _pool == null ||
+            !_pool.IsReady ||
+            GameManager.Instance == null)
+        {
             return false;
-        
-        // 탄창이 없어도 약실에 실탄이 있으면 발사할 수 있습니다.
+        }
+
+        // 약실에 실탄이 있는지 확인
         if (!_chamber.TryPeekLoadedRound(out BulletData ammo))
             return false;
 
-        // 이번 단계는 탄약 한 발당 투사체 하나만 지원합니다.
+        // 탄약 호환성 검사
         if (!weaponData.IsAmmoCompatible(ammo) || ammo.speed <= 0f || ammo.projectilesPerRound != 1)
+        {
             return false;
-        
-        // 풀에서 가져오지 못했다면 약실의 탄약은 그대로 유지됩니다.
+        }
+
+        // 실제 총구 위치를 발사 위치로 사용
+        Vector3 shotPosition = muzzle.position;
+
+        // 실제 총구에서 조준 지점을 향하는 방향 계산
+        if (!TryGetShotDirection(shotPosition, aimPoint, useForwardDirection, out Vector3 shotDirection))
+        {
+            return false;
+        }
+
+        // 오브젝트 풀에서 총알 가져오기
         Bullet bullet = _pool.GetBullet(BulletPoolKey);
 
         if (bullet == null)
             return false;
+        Vector3 origin = shotOrigin.position;
 
+        // 발사 시작점 자체가 벽 등에 겹쳐 있는 예외 상황
+        if (Physics.CheckSphere(origin, originCheckRadius, bullet.hitMask, QueryTriggerInteraction.Ignore))
+        {
+            bullet.ReturnToPool();
+            return false;
+        }
+
+        // 몸통부터 실제 총구까지 경로 검사
+        bool hasMuzzleHit = TryGetMuzzleHit(origin, shotPosition, bullet.hitMask, out RaycastHit muzzleHit);
+        
+        // 발사 가능한 상태에서만 탄약 소비
         if (!_chamber.TryConsumeRound(out BulletData firedAmmo))
         {
             bullet.ReturnToPool();
             return false;
         }
 
+        // 현재 탄퍼짐 계산
         float baseSpread = Mathf.Max(0f, weaponData.baseSpread);
+
         float maximumSpread = Mathf.Max(baseSpread, weaponData.maxSpread);
 
         float shotSpread = Mathf.Clamp(CurrentSpread, baseSpread, maximumSpread);
 
-        float randomYaw = UnityEngine.Random.Range( -shotSpread, shotSpread);
+        // 좌우 탄퍼짐 적용
+        float randomYaw = UnityEngine.Random.Range(-shotSpread, shotSpread);
 
-        Vector3 shotPosition = muzzle.position;
+        Vector3 finalDirection = Quaternion.AngleAxis(randomYaw, Vector3.up) * shotDirection;
 
-        Quaternion shotRotation = muzzle.rotation * Quaternion.Euler(0f, randomYaw, 0f);
-
-        bullet.transform.SetPositionAndRotation( shotPosition, shotRotation );
-
-        // 풀에서 재사용한 총알에도 실제 소비한 탄약을 매번 적용합니다.
+        // 실제 소비한 탄약 데이터 적용
         bullet.bulletData = firedAmmo;
         bullet.speed = firedAmmo.speed;
-        bullet.Init();
+
+        // 몸통과 총구 사이에서 충돌이 발생한 경우
+        if (hasMuzzleHit)
+        {
+            // 초근거리 명중 또는 벽 충돌 처리
+            bullet.ResolveMuzzleHit(muzzleHit);
+        }
+        else
+        {
+            // 정상적인 총알 발사
+            Quaternion shotRotation = Quaternion.LookRotation(finalDirection, Vector3.up);
+            bullet.transform.SetPositionAndRotation(shotPosition, shotRotation);
+            bullet.Init();
+        }
 
         _lastFireTime = Time.time;
 
-        CurrentSpread = Mathf.Clamp( shotSpread + Mathf.Max(0f, weaponData.bloomPerShot), baseSpread, maximumSpread);
+        // 발사 후 탄퍼짐 증가
+        CurrentSpread = Mathf.Clamp(shotSpread + Mathf.Max(0f, weaponData.bloomPerShot), baseSpread, maximumSpread);
 
-        //탄피 배출 후 다음 실탄 공급.
+        // 탄피 배출 및 다음 실탄 공급
         bool ejected = _chamber.TryEject(out _);
 
-        // 탄창이 없거나 비었다면 약실은 빈 상태로 남습니다.
         TryFeedChamberFromEquippedMagazine();
 
         if (ejected)
             EjectCasing();
 
+        #if UNITY_EDITOR
+            if (drawShotDirection)
+            {
+                const float MinimumDebugDistance = 5f;
+                const float HitNormalLength = 0.3f;
+
+                // 몸통부터 총구까지 충돌 발생
+                if (hasMuzzleHit)
+                {
+                    // 실제 충돌 위치까지 빨간색 표시
+                    Debug.DrawLine(
+                        origin,
+                        muzzleHit.point,
+                        Color.red,
+                        debugShotDuration);
+
+                    // 충돌 지점에서 표면의 법선 표시
+                    Debug.DrawRay(
+                        muzzleHit.point,
+                        muzzleHit.normal * HitNormalLength,
+                        Color.magenta,
+                        debugShotDuration);
+                }
+                else
+                {
+                    // 총구까지 정상적인 경로
+                    Debug.DrawLine(
+                        origin,
+                        shotPosition,
+                        Color.cyan,
+                        debugShotDuration);
+
+                    float distance = Mathf.Max(
+                        MinimumDebugDistance,
+                        Vector3.Distance(shotPosition, aimPoint));
+
+                    // 마우스 조준 위치
+                    Debug.DrawLine(
+                        shotPosition,
+                        aimPoint,
+                        Color.yellow,
+                        debugShotDuration);
+
+                    // 근거리 보정 방향
+                    Debug.DrawRay(
+                        shotPosition,
+                        shotDirection * distance,
+                        Color.green,
+                        debugShotDuration);
+
+                    // 최종 발사 방향
+                    Debug.DrawRay(
+                        shotPosition,
+                        finalDirection * distance,
+                        Color.red,
+                        debugShotDuration);
+                }
+            }
+        #endif
+
+        // 사격 애니메이션, 총구 화염, 카메라 반동 이벤트
         Fired?.Invoke(shotPosition, shotSpread);
+
         return true;
     }
 
