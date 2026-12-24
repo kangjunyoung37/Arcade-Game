@@ -40,7 +40,9 @@ public class WeaponData : ScriptableObject
     [Header("Identity")]
     public string weaponName;
     public WeaponCategory category;
-
+    [Header("Visual")]
+    [SerializeField] private WeaponModelView modelPrefab;
+  
     [Header("Ammunition Compatibility")]
     public AmmoCaliberData caliber;
     
@@ -94,11 +96,30 @@ public class WeaponData : ScriptableObject
     [Tooltip("탄약을 한 발 삽입하는 데 걸리는 시간"),Min(MinimumShotInterval)]
     public float insertRoundTime = 0.6f;
     
+    [Header("Weapon Obstruction")]
+
+    [Tooltip("기본 조준 자세에서 Character 기준 총구의 Local Position")]
+    public Vector3 readyMuzzleLocalPosition;
+
+    [Tooltip("총구 앞쪽의 추가 장애물 감지 거리")]
+    [Min(0.01f)] public float obstructionDistance = 0.5f;
+
+    [Tooltip("총기의 충돌 검사 반경")]
+    [Min(0.01f)] public float obstructionRadius = 0.08f;
+
+    [Tooltip("벽에 밀착했을 때 총기를 내리는 최대 각도")]
+    [Range(0f, 85f)] public float maximumLowerAngle = 50f;
+
+    [Tooltip("장애물에 접근할 때 총기를 내리는 속도")]
+    [Min(0.01f)] public float obstructionSpeed = 7f;
+
+    [Tooltip("장애물에서 벗어날 때 총기를 올리는 속도")]
+    [Min(0.01f)] public float obstructionRecoverySpeed = 8f;
     public int ShotsPerCycle => GetShotsPerCycle(fireMode);
 
     public float ShotInterval => GetShotInterval(fireMode);
     public float CycleCooldown => GetCycleCooldown(fireMode);
-
+    public WeaponModelView ModelPrefab => modelPrefab;
     public bool SupportsFireMode(FireMode mode)
     {
         if (mode == fireMode) return true;
@@ -162,6 +183,12 @@ public class WeaponData : ScriptableObject
         maxSpread = Mathf.Max(baseSpread, maxSpread);
         bloomPerShot = Mathf.Max(0f, bloomPerShot);
         recoveryRate = Mathf.Max(0f, recoveryRate);
+        obstructionDistance = Mathf.Max(0.01f, obstructionDistance);
+
+        obstructionRadius = Mathf.Max(0.01f, obstructionRadius);
+        maximumLowerAngle = Mathf.Clamp(maximumLowerAngle, 0f, 85f);
+        obstructionSpeed = Mathf.Max(0.01f, obstructionSpeed);
+        obstructionRecoverySpeed = Mathf.Max(0.01f, obstructionRecoverySpeed);
     }
 #endif
 }

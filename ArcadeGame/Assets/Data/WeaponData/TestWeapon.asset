@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   weaponName: AK-47
   category: 1
+  modelPrefab: {fileID: 91094366360427609, guid: 9f18d964a7367cc49b3320798a19f51c, type: 3}
   caliber: {fileID: 11400000, guid: 03b52885dbe2f084fb7a540cf11ce0ca, type: 2}
   magazinePattern: {fileID: 11400000, guid: 5b7da73370e5cbb44b7ff0326029bb01, type: 2}
   actionType: 0
@@ -33,3 +34,9 @@ MonoBehaviour:
   magazineSize: 1
   reloadTime: 3
   insertRoundTime: 0.6
+  readyMuzzleLocalPosition: {x: 0.2037, y: 1.3558, z: 1.5633}
+  obstructionDistance: 0.5
+  obstructionRadius: 0.08
+  maximumLowerAngle: 50
+  obstructionSpeed: 7
+  obstructionRecoverySpeed: 8
