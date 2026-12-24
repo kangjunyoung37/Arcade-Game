@@ -1,5 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.RenderGraphModule.Util;
 using UnityEngine.Rendering.Universal;
 
 public sealed class VisionBlurRendererFeature : ScriptableRendererFeature
@@ -46,19 +48,8 @@ public sealed class VisionBlurRendererFeature : ScriptableRendererFeature
         if (!ShouldRender(renderingData))
             return;
 
+        _pass.Setup(sigma);
         renderer.EnqueuePass(_pass);
-    }
-
-    public override void SetupRenderPasses(
-        ScriptableRenderer renderer,
-        in RenderingData renderingData)
-    {
-        if (!ShouldRender(renderingData))
-            return;
-
-        _pass.Setup(
-            renderer.cameraColorTargetHandle,
-            sigma);
     }
 
     protected override void Dispose(bool disposing)
@@ -68,7 +59,6 @@ public sealed class VisionBlurRendererFeature : ScriptableRendererFeature
 
     private void ReleaseResources()
     {
-        _pass?.Dispose();
         _pass = null;
 
         CoreUtils.Destroy(_material);
@@ -102,26 +92,19 @@ public sealed class VisionBlurRendererFeature : ScriptableRendererFeature
         private readonly Vector4[] _pairs =
             new Vector4[MaxPairs];
 
-        private readonly ProfilingSampler _profilingSampler =
-            new ProfilingSampler("Vision Gaussian Blur");
-
-        private RTHandle _source;
-        private RTHandle _temporary;
-
         private float _cachedSigma = -1f;
 
         public VisionBlurPass(Material material)
         {
             _material = material;
+            requiresIntermediateTexture = true;
 
             renderPassEvent =
                 RenderPassEvent.AfterRenderingTransparents;
         }
 
-        public void Setup(RTHandle source, float sigma)
+        public void Setup(float sigma)
         {
-            _source = source;
-
             float clampedSigma = Mathf.Clamp(
                 sigma,
                 MinimumSigma,
@@ -195,94 +178,33 @@ public sealed class VisionBlurRendererFeature : ScriptableRendererFeature
             _material.SetVectorArray(PairsId, _pairs);
         }
 
-        public override void OnCameraSetup(
-            CommandBuffer cmd,
-            ref RenderingData renderingData)
+        public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
         {
-            if (_source == null || _material == null)
+            var resources = frameData.Get<UniversalResourceData>();
+            if (resources.isActiveTargetBackBuffer)
                 return;
 
-            RenderTextureDescriptor descriptor =
-                renderingData.cameraData.cameraTargetDescriptor;
+            var source = resources.activeColorTexture;
+            var descriptor = renderGraph.GetTextureDesc(source);
+            descriptor.clearBuffer = false;
+            descriptor.name = "_VisionBlurTemporary";
+            descriptor.msaaSamples = MSAASamples.None;
+            descriptor.bindTextureMS = false;
+            descriptor.filterMode = FilterMode.Bilinear;
+            descriptor.wrapMode = TextureWrapMode.Clamp;
+            var temporary = renderGraph.CreateTexture(descriptor);
 
-            descriptor.depthBufferBits = 0;
-            descriptor.msaaSamples = 1;
-            descriptor.bindMS = false;
-            descriptor.useMipMap = false;
-            descriptor.autoGenerateMips = false;
+            float pixelWidth = 1f / Mathf.Max(1, descriptor.width);
+            float pixelHeight = 1f / Mathf.Max(1, descriptor.height);
+            _material.SetVector(PixelSizeId,
+                new Vector4(pixelWidth, pixelHeight, pixelWidth, pixelHeight));
 
-            RenderingUtils.ReAllocateIfNeeded(
-                ref _temporary,
-                descriptor,
-                FilterMode.Bilinear,
-                TextureWrapMode.Clamp,
-                name: "_VisionBlurTemporary");
-
-            int sourceWidth = _source.rt != null
-                ? _source.rt.width
-                : descriptor.width;
-
-            int sourceHeight = _source.rt != null
-                ? _source.rt.height
-                : descriptor.height;
-
-            _material.SetVector(
-                PixelSizeId,
-                new Vector4(
-                    1f / Mathf.Max(1, sourceWidth),
-                    1f / Mathf.Max(1, sourceHeight),
-                    1f / Mathf.Max(1, descriptor.width),
-                    1f / Mathf.Max(1, descriptor.height)));
-
-            ConfigureTarget(_source);
-        }
-
-        public override void Execute(
-            ScriptableRenderContext context,
-            ref RenderingData renderingData)
-        {
-            if (_material == null
-                || _source == null
-                || _temporary == null)
-            {
-                return;
-            }
-
-            CommandBuffer cmd = CommandBufferPool.Get();
-
-            try
-            {
-                using (new ProfilingScope(cmd, _profilingSampler))
-                {
-                    Blitter.BlitCameraTexture(
-                        cmd,
-                        _source,
-                        _temporary,
-                        _material,
-                        HorizontalPassIndex);
-
-                    Blitter.BlitCameraTexture(
-                        cmd,
-                        _temporary,
-                        _source,
-                        _material,
-                        VerticalPassIndex);
-                }
-
-                context.ExecuteCommandBuffer(cmd);
-            }
-            finally
-            {
-                cmd.Clear();
-                CommandBufferPool.Release(cmd);
-            }
-        }
-
-        public void Dispose()
-        {
-            _temporary?.Release();
-            _temporary = null;
-            _source = null;
+            renderGraph.AddBlitPass(
+                new RenderGraphUtils.BlitMaterialParameters(source, temporary, _material, HorizontalPassIndex),
+                "Vision Blur Horizontal");
+            renderGraph.AddBlitPass(
+                new RenderGraphUtils.BlitMaterialParameters(temporary, source, _material, VerticalPassIndex),
+                "Vision Blur Vertical");
         }
     }
 }

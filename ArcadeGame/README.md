@@ -8,7 +8,7 @@
 
 ## 플레이 미리보기
 
-[▶ 플레이 영상 보기](docs/media/gameplay.mp4)
+https://github.com/user-attachments/assets/b214e5f0-f11f-4f62-9d22-6211ba207370
 
 ## 주요 기능
 

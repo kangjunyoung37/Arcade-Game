@@ -56,7 +56,7 @@
         "temp/": true,
         "Temp/": true
     },
-    "dotnet.defaultSolution": "ArcadeGame.sln",
+    "dotnet.defaultSolution": "ArcadeGame.slnx",
     "[csharp]": {
         "editor.semanticHighlighting.enabled": true,
         "editor.quickSuggestions": {

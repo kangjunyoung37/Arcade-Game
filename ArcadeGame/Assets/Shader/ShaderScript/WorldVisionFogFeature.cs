@@ -1,5 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.RenderGraphModule.Util;
 using UnityEngine.Rendering.Universal;
 
 public sealed class WorldVisionFogFeature : ScriptableRendererFeature
@@ -49,25 +51,14 @@ public sealed class WorldVisionFogFeature : ScriptableRendererFeature
         if (!ShouldRender(renderingData))
             return;
 
-        renderer.EnqueuePass(_pass);
-    }
-
-    public override void SetupRenderPasses(
-        ScriptableRenderer renderer,
-        in RenderingData renderingData)
-    {
-        if (!ShouldRender(renderingData))
-            return;
-
         WorldVisionMaskCamera source = WorldVisionMaskCamera.Active;
-
         _pass.Setup(
-            renderer.cameraColorTargetHandle,
             source.MaskTexture,
             source.WorldToMaskUV,
             fogColor,
             outsideDarkness,
             insideDarkness);
+        renderer.EnqueuePass(_pass);
     }
 
     protected override void Dispose(bool disposing)
@@ -77,7 +68,6 @@ public sealed class WorldVisionFogFeature : ScriptableRendererFeature
 
     private void ReleaseResources()
     {
-        _pass?.Dispose();
         _pass = null;
 
         CoreUtils.Destroy(_material);
@@ -103,15 +93,10 @@ public sealed class WorldVisionFogFeature : ScriptableRendererFeature
 
         private readonly Material _material;
 
-        private readonly ProfilingSampler _sampler =
-            new ProfilingSampler("World Vision Fog");
-
-        private RTHandle _source;
-        private RTHandle _temporary;
-
         public FogPass(Material material)
         {
             _material = material;
+            requiresIntermediateTexture = true;
 
             renderPassEvent = RenderPassEvent.BeforeRenderingTransparents;
 
@@ -119,15 +104,12 @@ public sealed class WorldVisionFogFeature : ScriptableRendererFeature
         }
 
         public void Setup(
-            RTHandle source,
             RenderTexture mask,
             Vector4 mapping,
             Color color,
             float outside,
             float inside)
         {
-            _source = source;
-
             _material.SetTexture(MaskId, mask);
             _material.SetVector(MappingId, mapping);
             _material.SetColor(ColorId, color);
@@ -135,76 +117,26 @@ public sealed class WorldVisionFogFeature : ScriptableRendererFeature
             _material.SetFloat(InsideId, Mathf.Clamp01(inside));
         }
 
-        public override void OnCameraSetup(
-            CommandBuffer cmd,
-            ref RenderingData renderingData)
+        public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
         {
-            if (_source == null)
+            var resources = frameData.Get<UniversalResourceData>();
+            if (resources.isActiveTargetBackBuffer)
                 return;
 
-            RenderTextureDescriptor descriptor =
-                renderingData.cameraData.cameraTargetDescriptor;
+            var source = resources.activeColorTexture;
+            var descriptor = renderGraph.GetTextureDesc(source);
+            descriptor.clearBuffer = false;
+            descriptor.name = "_WorldVisionFogColor";
+            var destination = renderGraph.CreateTexture(descriptor);
 
-            descriptor.depthBufferBits = 0;
-            descriptor.msaaSamples = 1;
-            descriptor.bindMS = false;
-            descriptor.useMipMap = false;
-            descriptor.autoGenerateMips = false;
-
-            RenderingUtils.ReAllocateIfNeeded(
-                ref _temporary,
-                descriptor,
-                FilterMode.Bilinear,
-                TextureWrapMode.Clamp,
-                name: "_WorldVisionFogTemporary");
-
-            ConfigureTarget(_source);
-        }
-
-        public override void Execute(
-            ScriptableRenderContext context,
-            ref RenderingData renderingData)
-        {
-            if (_material == null ||
-                _source == null ||
-                _temporary == null)
+            var blit = new RenderGraphUtils.BlitMaterialParameters(source, destination, _material, 0);
+            using (var builder = renderGraph.AddBlitPass(blit, "World Vision Fog", returnBuilder: true))
             {
-                return;
+                // SampleSceneDepth reads the camera depth texture in the fog shader.
+                builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
             }
 
-            CommandBuffer cmd = CommandBufferPool.Get();
-
-            try
-            {
-                using (new ProfilingScope(cmd, _sampler))
-                {
-                    Blitter.BlitCameraTexture(
-                        cmd,
-                        _source,
-                        _temporary,
-                        _material,
-                        0);
-
-                    Blitter.BlitCameraTexture(
-                        cmd,
-                        _temporary,
-                        _source);
-                }
-
-                context.ExecuteCommandBuffer(cmd);
-            }
-            finally
-            {
-                cmd.Clear();
-                CommandBufferPool.Release(cmd);
-            }
-        }
-
-        public void Dispose()
-        {
-            _temporary?.Release();
-            _temporary = null;
-            _source = null;
+            resources.cameraColor = destination;
         }
     }
 }
