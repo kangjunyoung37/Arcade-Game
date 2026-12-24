@@ -13,6 +13,8 @@ public class Character : MonoBehaviour
     private const string RunInputName = "Run";
     private const int AimMouseButton = 1;
     private const float MinimumLookDirectionSqrMagnitude = 0.01f;
+    private const float SprintDirectionEpsilon = 0.0001f;
+    private const float SprintReverseThreshold = -0.5f;
 
     [Header("CrossHair")]
     public Crosshair crosshair;
@@ -36,7 +38,14 @@ public class Character : MonoBehaviour
     [Tooltip("초당 캐릭터가 회전할 수 있는 최대 각도")]
     [SerializeField, Min(1f)]
     private float aimRotationSpeed = 1080f;
+    [Header("Sprint Steering")]
 
+    [Tooltip("달리기 방향이 입력 방향을 따라가는 반응 시간")]
+    [SerializeField, Min(0.01f)] private float sprintDirectionResponse = 0.04f;
+
+    [Tooltip("달리기 중 초당 최대 방향 전환 각도")]
+    [SerializeField, Min(1f)] private float sprintTurnSpeed = 720f;
+    
     [Header("Dodge Settings")]
     public float dodgeSpeed = 15f;
     public float dodgeDuration = 0.2f;
@@ -72,6 +81,7 @@ public class Character : MonoBehaviour
     private bool _isRunning = false;
     private bool _isDodging = false;
     private Vector3 _moveDirection;
+    private Vector3 _sprintDirection;
     private float _rotateSpeed = 15f;
     private float _lastDodgeTime;
     private const float RunMotionThreshold = 0.05f;
@@ -120,6 +130,7 @@ public class Character : MonoBehaviour
 
     private void OnDisable()
     {
+        _sprintDirection = Vector3.zero;
         if (_playerWeapon != null)
             _playerWeapon.Fired -= HandleWeaponFired;
     }
@@ -196,26 +207,99 @@ public class Character : MonoBehaviour
             GameManager.Instance.UnregisterCharacter(this);
     }
     
+    private Vector3 CalculateSprintDirection(Vector3 inputDirection, float deltaTime)
+    {
+        // 입력이 없으면 즉시 정지
+        if (inputDirection.sqrMagnitude <= SprintDirectionEpsilon)
+        {
+            _sprintDirection = Vector3.zero;
+            return Vector3.zero;
+        }
+
+        float inputMagnitude = inputDirection.magnitude;
+
+        Vector3 targetDirection = inputDirection / inputMagnitude;
+
+        // 달리기를 처음 시작하는 경우
+        if (_sprintDirection.sqrMagnitude <= SprintDirectionEpsilon)
+        {
+            _sprintDirection = targetDirection;
+            return inputDirection;
+        }
+
+        // 현재 진행 방향과 목표 방향의 내적
+        float directionDot = Vector3.Dot(_sprintDirection, targetDirection);
+
+        // 120도 이상의 급격한 방향 전환
+        // 의도하지 않은 큰 U자 이동 방지
+        if (directionDot <= SprintReverseThreshold)
+        {
+            _sprintDirection = targetDirection;
+            return inputDirection;
+        }
+
+        // 현재 이동 방향에서 목표 방향까지의 각도
+        float angle = Vector3.SignedAngle(_sprintDirection, targetDirection, Vector3.up);
+
+        // 프레임 변화에 대응하는 지수 보간
+        float response = Mathf.Max(SprintDirectionEpsilon, sprintDirectionResponse);
+
+        float blend = 1f - Mathf.Exp(-deltaTime / response);
+
+        // 이번 프레임에서 허용하는 최대 회전량
+        float maximumStep = sprintTurnSpeed * deltaTime;
+
+        float rotationStep = Mathf.Clamp(angle * blend, -maximumStep, maximumStep);
+
+        // 수평 방향으로 부드럽게 회전
+        _sprintDirection = Quaternion.AngleAxis(rotationStep, Vector3.up) * _sprintDirection;
+
+        _sprintDirection.Normalize();
+
+        return _sprintDirection * inputMagnitude;
+    }
     private void CharacterMovement()
     {
+        float deltaTime = Time.deltaTime;
+
         float h = Input.GetAxisRaw("Horizontal");
         float v = Input.GetAxisRaw("Vertical");
-        
+
+        // 카메라 기준 이동 방향 계산
         Vector3 camForward = mainCamera.transform.forward;
         Vector3 camRight = mainCamera.transform.right;
+
         camForward.y = 0f;
         camRight.y = 0f;
+
         camForward.Normalize();
         camRight.Normalize();
-        _moveDirection = Vector3.ClampMagnitude(camForward * v + camRight * h, 1f);
-        if (_characterControllercc.isGrounded && _velocityY < 0)
+
+        Vector3 inputDirection = Vector3.ClampMagnitude(camForward * v + camRight * h, 1f);
+
+        // 달리기 방향 전환 보정
+        if (_isRunning)
+        {
+            _moveDirection = CalculateSprintDirection(inputDirection, deltaTime);
+        }
+        else
+        {
+            // 일반 이동은 기존 조작감 유지
+            _sprintDirection = Vector3.zero;
+            _moveDirection = inputDirection;
+        }
+
+        if (_characterControllercc.isGrounded && _velocityY < 0f)
         {
             _velocityY = -2f;
         }
-        _velocityY += gravity * Time.deltaTime;
-        Vector3 finalMove = (_moveDirection * _currentSpeed) + (Vector3.up * _velocityY);
-        _characterControllercc.Move(finalMove* Time.deltaTime);
-        
+
+        _velocityY += gravity * deltaTime;
+
+        // 최종 이동
+        Vector3 finalMove =_moveDirection * _currentSpeed + Vector3.up * _velocityY;
+
+        _characterControllercc.Move(finalMove * deltaTime);
     }
 
     private void HandleAimAndCamera()
@@ -247,7 +331,9 @@ public class Character : MonoBehaviour
         {
             Quaternion targetRotation = Quaternion.LookRotation(targetLookDirection, Vector3.up);
 
-            transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRotation, aimRotationSpeed * Time.deltaTime);
+            float rotationSpeed = _isRunning ? sprintTurnSpeed : aimRotationSpeed;
+
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRotation, rotationSpeed * Time.deltaTime);
         }
 
         // 카메라 이동
@@ -272,6 +358,7 @@ public class Character : MonoBehaviour
     private IEnumerator DodgeRoutine(Vector3 directrion)
     {
         _isDodging = true;
+        _sprintDirection = Vector3.zero;
         _health.isInvincible = true;
         float startTime = Time.time;
         while (Time.time < startTime + dodgeDuration)
