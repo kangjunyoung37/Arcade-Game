@@ -20,7 +20,7 @@ public class Casing : PoolAble
     
     public void Eject(Vector3 ejectDirection)
     {
-        _rb.velocity = Vector3.zero;
+        _rb.linearVelocity = Vector3.zero;
         _rb.angularVelocity = Vector3.zero;
         
         var randomForce = Random.Range(minForce, maxForce);

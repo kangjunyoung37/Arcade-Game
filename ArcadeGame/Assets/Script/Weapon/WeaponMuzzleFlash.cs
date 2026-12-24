@@ -1,14 +1,15 @@
 using UnityEngine;
 
+[DefaultExecutionOrder(350)]
 [DisallowMultipleComponent]
 public sealed class WeaponMuzzleFlash : MonoBehaviour
 {
     [Header("Effect")]
     [SerializeField] private ParticleSystem muzzleFlash;
-
+    [SerializeField, Min(1)] private int smokeCount = 8;
     private PlayerWeapon _playerWeapon;
     private EnemyWeapon _enemyWeapon;
-
+    private bool _pendingFlash;
     private void Awake()
     {
         // 초기화할 때만 조회합니다.
@@ -41,6 +42,30 @@ public sealed class WeaponMuzzleFlash : MonoBehaviour
 
         ClearEffect();
     }
+    private void LateUpdate()
+    {
+        if (!_pendingFlash)
+            return;
+
+        _pendingFlash = false;
+
+        if (muzzleFlash == null ||
+            !muzzleFlash.gameObject.activeInHierarchy)
+        {
+            return;
+        }
+
+        // 기존 총구 화염 재생
+        PlayEffect();
+
+        // 팔 회전이 완료된 실제 총구 위치에서 연기 방출
+        ParticleSystem.EmitParams emitParams = default;
+
+        emitParams.position = muzzleFlash.transform.position;
+        emitParams.applyShapeToPosition = false;
+
+        muzzleFlash.Emit(emitParams, smokeCount);
+    }
 
     private void OnEnable()
     {
@@ -53,6 +78,8 @@ public sealed class WeaponMuzzleFlash : MonoBehaviour
 
     private void OnDisable()
     {
+        _pendingFlash = false;
+
         if (!ReferenceEquals(_playerWeapon, null))
             _playerWeapon.Fired -= HandlePlayerFired;
 
@@ -64,7 +91,7 @@ public sealed class WeaponMuzzleFlash : MonoBehaviour
 
     private void HandlePlayerFired( Vector3 shotPosition, float shotSpread)
     {
-        PlayEffect();
+        _pendingFlash = true;
     }
 
     private void PlayEffect()
@@ -95,4 +122,19 @@ public sealed class WeaponMuzzleFlash : MonoBehaviour
             "Muzzle Flash 연결이 필요합니다.",
             this);
     }
+    #if UNITY_EDITOR
+    private void OnDrawGizmos()
+    {
+        if (muzzleFlash == null)
+            return;
+
+        const float Radius = 0.045f;
+
+        Gizmos.color = Color.green;
+
+        Gizmos.DrawSphere(
+            muzzleFlash.transform.position,
+            Radius);
+    }
+    #endif
 }

@@ -2,19 +2,23 @@ using UnityEngine;
 
 [DefaultExecutionOrder(100)]
 [DisallowMultipleComponent]
+[RequireComponent(typeof(PlayerWeaponEquipment))]
 [RequireComponent(typeof(Character), typeof(PlayerWeapon))]
 [RequireComponent(typeof(PlayerAimController))]
 public sealed class PlayerWeaponController : MonoBehaviour
 {
     private const KeyCode ReloadKey = KeyCode.R;
     private const int FireMouseButton = 0;
-
+    private const KeyCode PrimaryWeaponKey = KeyCode.Alpha1;
+    private const KeyCode SecondaryWeaponKey = KeyCode.Alpha2;
+    private PlayerWeaponEquipment _equipment;
     private Character _owner;
     private WeaponData _weapon;
     private FireMode _mode;
     private PlayerWeapon _playerWeapon;
     private PlayerReloadService _reloadService;
     private PlayerAimController _aimController;
+    private WeaponItemInstance _observedWeapon;
     private int _remainingBurstShots;
     private uint _observedMagazineRevision;
     private float _nextShotTime = float.NegativeInfinity;
@@ -22,7 +26,8 @@ public sealed class PlayerWeaponController : MonoBehaviour
     {
         if (!TryGetComponent(out _owner) ||
             !TryGetComponent(out _playerWeapon) ||
-            !TryGetComponent(out _aimController))
+            !TryGetComponent(out _aimController)||
+            !TryGetComponent(out _equipment))
         {
             enabled = false;
         }
@@ -60,20 +65,24 @@ public sealed class PlayerWeaponController : MonoBehaviour
             _observedMagazineRevision = _playerWeapon.MagazineRevision;
         }
 
-        WeaponData currentWeapon = _playerWeapon.Data;
+        WeaponItemInstance currentWeapon = _playerWeapon.CurrentWeapon;
 
+        FireMode currentMode = _playerWeapon.CurrentFireMode;
+        
         // 무기 또는 발사 모드 변경
-        if (currentWeapon != _weapon || (currentWeapon != null && currentWeapon.fireMode != _mode))
+        if (!ReferenceEquals(currentWeapon, _observedWeapon) || currentMode != _mode)
         {
             CancelBurst(now);
 
-            _playerWeapon.CancelReload();
+            if (_observedWeapon != null)
+                _playerWeapon.CancelReload();
 
-            _weapon = currentWeapon;
+            _observedWeapon = currentWeapon;
 
-            if (_weapon != null)
-                _mode = _weapon.fireMode;
-        }
+            _weapon = currentWeapon?.Data;
+
+            _mode = currentMode;
+        } 
 
         // 달리기, 구르기, 무기 비활성화
         if (_weapon == null || !_owner.CanUseWeapon || !_playerWeapon.isActiveAndEnabled)
@@ -123,7 +132,12 @@ public sealed class PlayerWeaponController : MonoBehaviour
             return;
         }
 
-        // 발사 입력 처리
+        if (TryHandleWeaponSelection())
+        {
+            CancelBurst(now);
+            return;
+        }
+
         HandleFireInput(now);
     }
 
@@ -208,6 +222,19 @@ public sealed class PlayerWeaponController : MonoBehaviour
 
                 break;
         }
+    }
+    private bool TryHandleWeaponSelection()
+    {
+        if (_equipment == null)
+            return false;
+
+        if (Input.GetKeyDown(PrimaryWeaponKey))
+            return _equipment.TrySelect(PlayerWeaponSlot.Primary);
+
+        if (Input.GetKeyDown(SecondaryWeaponKey))
+            return _equipment.TrySelect(PlayerWeaponSlot.Secondary);
+
+        return false;
     }
     private void CancelBurst(float now)
     {

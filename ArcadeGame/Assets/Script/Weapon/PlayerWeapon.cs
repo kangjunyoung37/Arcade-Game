@@ -5,7 +5,6 @@ using UnityEngine;
 public sealed class PlayerWeapon : MonoBehaviour
 {
     private const string BulletPoolKey = "Bullet";
-    private const string CasingPoolKey = "Casing";
     private const float SpreadRecoveryDelayMultiplier = 1.5f;
     private const float MinimumMuzzlePathSqr = 0.0001f;
 
@@ -33,70 +32,102 @@ public sealed class PlayerWeapon : MonoBehaviour
     [SerializeField, Min(0.1f)]
     private float debugShotDuration = 1f;
     #endif
-    
-    [Header("Casing")]
-    [Tooltip("비워 두면 총구 위치에서 배출합니다.")]
-    [SerializeField] private Transform casingEjectPoint;
 
     private ObjectPoolManager _pool;
-    private WeaponData _trackedWeapon;
+    private PlayerWeaponPose _weaponPose;
     private MagazineSlot _reloadSlot;
-    private MagazineItemInstance _equippedMagazine;
-    private AmmoChamber _chamber;
-    private WeaponData _initializedWeapon;
     private MagazineItemInstance _publishedMagazine;
+    private WeaponItemInstance _publishedWeapon;
     private readonly MagazineReloadReservation _inventoryReload = new MagazineReloadReservation();
     private int _publishedMagazineCount;
     private int _publishedCapacity;
     private int _publishedChamberCount;
-    private float _lastFireTime = float.NegativeInfinity;
     private float _reloadDuration;
     private float _remainingReloadTime;
     private bool _usesInventoryReload;
     private bool _hasPublishedState;
     private bool _publishedReloading;
     private bool _publishedEnabled;
-    public WeaponData Data => weaponData;
-    public float CurrentSpread { get; private set; }
+    public WeaponItemInstance CurrentWeapon { get; private set; }
+    public WeaponData Data => CurrentWeapon != null ? CurrentWeapon.Data : weaponData;
+    public float CurrentSpread => CurrentWeapon?.CurrentSpread ?? 0f;
+    public FireMode CurrentFireMode => CurrentWeapon?.CurrentFireMode ?? FireMode.Single;
+
+    public MagazineItemInstance EquippedMagazine => CurrentWeapon?.EquippedMagazine;
+    public bool HasMagazine => CurrentWeapon?.HasMagazine ?? false;
+    public int MagazineCount => CurrentWeapon?.MagazineCount ?? 0;
+    public int ChamberCount => CurrentWeapon?.ChamberCount ?? 0;
+    public int TotalLoadedRounds => CurrentWeapon?.TotalLoadedRounds ?? 0;
     public float ReloadProgress => IsReloading && _reloadDuration > 0f ? Mathf.Clamp01(1f - _remainingReloadTime / _reloadDuration) : 0f;
-    public float ReloadRemainingSeconds => IsReloading ? Mathf.Max(0f, _remainingReloadTime) :  0f; 
-    public float ReloadElapsedSeconds => IsReloading? Mathf.Clamp( _reloadDuration - _remainingReloadTime, 0f, _reloadDuration) : 0f;
-    public bool HasMagazine => _equippedMagazine != null;
-    public int MagazineCount => _equippedMagazine != null ? _equippedMagazine.RoundCount : 0;
-    // 장착된 탄창의 ID와 데이터를 확인할 때 사용합니다.
-    public MagazineItemInstance EquippedMagazine => _equippedMagazine;  
+    public float ReloadRemainingSeconds => IsReloading ? Mathf.Max(0f, _remainingReloadTime) : 0f;
 
-    public int ChamberCount => _chamber != null && _chamber.HasLiveRound ? 1 : 0;
-
-    public int TotalLoadedRounds => MagazineCount + ChamberCount;
+    public float ReloadElapsedSeconds => IsReloading ? Mathf.Clamp(_reloadDuration - _remainingReloadTime, 0f, _reloadDuration) : 0f;
 
     public bool IsReloading => _reloadSlot != null || _usesInventoryReload;
+
     public bool ReloadStartedWithEmptyChamber { get; private set; }
 
-    //탄창이 바뀌었음을 입력 컨트롤러가 감지할 때 사용합니다.
     public uint MagazineRevision { get; private set; }
 
-    private bool CanOperateAmmo => isActiveAndEnabled && weaponData != null && weaponData == _initializedWeapon && _chamber != null && weaponData.caliber == _chamber.Caliber && weaponData.actionType == WeaponActionType.SelfLoading && weaponData.reloadType == WeaponReloadType.MagazineSwap;
+    private bool CanOperateAmmo =>
+        isActiveAndEnabled &&
+        CurrentWeapon != null &&
+        Data != null &&
+        Data.caliber != null &&
+        Data.caliber == CurrentWeapon.Chamber.Caliber &&
+        Data.actionType == WeaponActionType.SelfLoading &&
+        Data.reloadType == WeaponReloadType.MagazineSwap;
 
     // 발사 위치, 이번 발사에 사용한 탄퍼짐
     public event Action<Vector3, float> Fired;
     public event Action StateChanged;
+    public event Action SpentCaseEjected;
     private void Awake()
     {
-        SynchronizeWeaponData();
-        if (weaponData == null || weaponData.caliber == null || weaponData.actionType != WeaponActionType.SelfLoading || weaponData.reloadType != WeaponReloadType.MagazineSwap)
+        TryGetComponent(out _weaponPose);
+
+        if (weaponData == null ||
+            weaponData.caliber == null ||
+            weaponData.actionType != WeaponActionType.SelfLoading ||
+            weaponData.reloadType != WeaponReloadType.MagazineSwap)
         {
-        #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                Debug.LogError("구경이 설정된 SelfLoading / MagazineSwap 무기가 필요합니다.", this);
-        #endif
+    #if UNITY_EDITOR || DEVELOPMENT_BUILD
+            Debug.LogError("초기 무기 설정을 확인하세요.", this);
+    #endif
+
             enabled = false;
             return;
         }
 
-        _initializedWeapon = weaponData;
-        _chamber = new AmmoChamber(weaponData.caliber);
+        CurrentWeapon = new WeaponItemInstance(weaponData);
     }
 
+    internal bool TryEquip(WeaponItemInstance nextWeapon)
+    {
+        if (!isActiveAndEnabled || IsReloading || _inventoryReload.IsPrepared)
+            return false;
+
+        if (nextWeapon == null || ReferenceEquals(CurrentWeapon, nextWeapon))
+            return false;
+
+        WeaponData data = nextWeapon.Data;
+
+        if (data == null ||
+            data.caliber == null ||
+            data.caliber != nextWeapon.Chamber.Caliber ||
+            data.actionType != WeaponActionType.SelfLoading ||
+            data.reloadType != WeaponReloadType.MagazineSwap)
+            return false;
+
+        if (EquippedMagazine?.IsReserved == true || nextWeapon.EquippedMagazine?.IsReserved == true)
+            return false;
+
+        CurrentWeapon = nextWeapon;
+
+        ReloadStartedWithEmptyChamber = false;
+
+        return true;
+    }
     private void Start()
     {
         _pool = ObjectPoolManager.instance;
@@ -104,7 +135,6 @@ public sealed class PlayerWeapon : MonoBehaviour
 
     private void Update()
     {
-        SynchronizeWeaponData();
         RecoverSpread();
     }
     private void LateUpdate()
@@ -115,14 +145,15 @@ public sealed class PlayerWeapon : MonoBehaviour
     private void PublishStateIfChanged()
     {
         int magazineCount = MagazineCount;
-        int capacity = _equippedMagazine != null ? _equippedMagazine.Capacity : 0;
+        int capacity = EquippedMagazine != null ? EquippedMagazine.Capacity : 0;
 
         int chamberCount = ChamberCount;
         bool reloading = IsReloading;
         bool weaponEnabled = isActiveAndEnabled;
 
         if (_hasPublishedState &&
-            ReferenceEquals(_publishedMagazine, _equippedMagazine) &&
+            ReferenceEquals(_publishedWeapon, CurrentWeapon) &&
+            ReferenceEquals(_publishedMagazine, EquippedMagazine) &&
             _publishedMagazineCount == magazineCount &&
             _publishedCapacity == capacity &&
             _publishedChamberCount == chamberCount &&
@@ -131,42 +162,38 @@ public sealed class PlayerWeapon : MonoBehaviour
         {
             return;
         }
-
         // 이벤트 호출 전에 비교용 상태를 저장합니다.
         _hasPublishedState = true;
-        _publishedMagazine = _equippedMagazine;
+        _publishedMagazine = EquippedMagazine;
         _publishedMagazineCount = magazineCount;
         _publishedCapacity = capacity;
         _publishedChamberCount = chamberCount;
         _publishedReloading = reloading;
         _publishedEnabled = weaponEnabled;
-
+        _publishedWeapon = CurrentWeapon;
         StateChanged?.Invoke();
-    }
-    //무기 데이터가 변경되면 새 무기의 기본 탄퍼짐을 적용합니다.
-    private void SynchronizeWeaponData()
-    {
-        if (_trackedWeapon == weaponData)
-            return;
-        _trackedWeapon = weaponData;
-        CurrentSpread = weaponData != null ? Mathf.Max(0f, weaponData.baseSpread) : 0f;
     }
 
     //마지막 발사 이후 일정 시간이 지나면 탄퍼짐을 회복합니다.
     private void RecoverSpread()
     {
-        if (weaponData == null || Time.deltaTime <= 0f)
+        if (!CanOperateAmmo || Time.deltaTime <= 0f)
             return;
 
-        float recoveryDelay = weaponData.GetShotInterval(weaponData.fireMode) * SpreadRecoveryDelayMultiplier;
+        WeaponItemInstance weapon = CurrentWeapon;
 
-        if (Time.time < _lastFireTime + recoveryDelay)
+        WeaponData data = weapon.Data;
+
+        float recoveryDelay = data.GetShotInterval(weapon.CurrentFireMode) * SpreadRecoveryDelayMultiplier;
+
+        if (Time.time < weapon.LastFireTime + recoveryDelay)
             return;
 
-        float baseSpread = Mathf.Max(0f, weaponData.baseSpread);
-        float maximumSpread = Mathf.Max(baseSpread, weaponData.maxSpread);
+        float baseSpread = Mathf.Max(0f, data.baseSpread);
 
-        CurrentSpread = Mathf.MoveTowards( Mathf.Clamp(CurrentSpread, baseSpread, maximumSpread), baseSpread, Mathf.Max(0f, weaponData.recoveryRate) * Time.deltaTime);
+        float maximumSpread = Mathf.Max(baseSpread, data.maxSpread);
+
+        weapon.CurrentSpread = Mathf.MoveTowards(Mathf.Clamp(weapon.CurrentSpread, baseSpread, maximumSpread), baseSpread, Mathf.Max(0f, data.recoveryRate) * Time.deltaTime);
     }
 
     private bool TryGetShotDirection(Vector3 shotPosition, Vector3 aimPoint, bool useForwardDirection, out Vector3 shotDirection)
@@ -258,22 +285,34 @@ public sealed class PlayerWeapon : MonoBehaviour
         }
 
         // 약실에 실탄이 있는지 확인
-        if (!_chamber.TryPeekLoadedRound(out BulletData ammo))
+        WeaponItemInstance weapon = CurrentWeapon;
+
+        WeaponData data = weapon.Data;
+
+        AmmoChamber chamber = weapon.Chamber;
+
+        if (!chamber.TryPeekLoadedRound(out BulletData ammo))
             return false;
 
         // 탄약 호환성 검사
-        if (!weaponData.IsAmmoCompatible(ammo) || ammo.speed <= 0f || ammo.projectilesPerRound != 1)
+        if (!data.IsAmmoCompatible(ammo) || ammo.speed <= 0f || ammo.projectilesPerRound != 1)
         {
             return false;
         }
 
-        // 실제 총구 위치를 발사 위치로 사용
+        // 기본 총구 위치
         Vector3 shotPosition = muzzle.position;
 
-        // 실제 총구에서 조준 지점을 향하는 방향 계산
+        // 기존 마우스 조준 및 근거리 보정
         if (!TryGetShotDirection(shotPosition, aimPoint, useForwardDirection, out Vector3 shotDirection))
         {
             return false;
+        }
+
+        // 장애물 접근에 따른 총구 위치 및 발사 방향 보정
+        if (_weaponPose != null && _weaponPose.IsLowered)
+        {
+            _weaponPose.AdjustShotPose(muzzle, ref shotPosition, ref shotDirection);
         }
 
         // 오브젝트 풀에서 총알 가져오기
@@ -294,16 +333,16 @@ public sealed class PlayerWeapon : MonoBehaviour
         bool hasMuzzleHit = TryGetMuzzleHit(origin, shotPosition, bullet.hitMask, out RaycastHit muzzleHit);
         
         // 발사 가능한 상태에서만 탄약 소비
-        if (!_chamber.TryConsumeRound(out BulletData firedAmmo))
+        if (!chamber.TryConsumeRound(out BulletData firedAmmo))
         {
             bullet.ReturnToPool();
             return false;
         }
 
         // 현재 탄퍼짐 계산
-        float baseSpread = Mathf.Max(0f, weaponData.baseSpread);
+        float baseSpread = Mathf.Max(0f, data.baseSpread);
 
-        float maximumSpread = Mathf.Max(baseSpread, weaponData.maxSpread);
+        float maximumSpread = Mathf.Max(baseSpread, data.maxSpread);
 
         float shotSpread = Mathf.Clamp(CurrentSpread, baseSpread, maximumSpread);
 
@@ -323,25 +362,23 @@ public sealed class PlayerWeapon : MonoBehaviour
             bullet.ResolveMuzzleHit(muzzleHit);
         }
         else
-        {
+        { 
             // 정상적인 총알 발사
             Quaternion shotRotation = Quaternion.LookRotation(finalDirection, Vector3.up);
             bullet.transform.SetPositionAndRotation(shotPosition, shotRotation);
             bullet.Init();
         }
 
-        _lastFireTime = Time.time;
+        weapon.LastFireTime = Time.time;
 
-        // 발사 후 탄퍼짐 증가
-        CurrentSpread = Mathf.Clamp(shotSpread + Mathf.Max(0f, weaponData.bloomPerShot), baseSpread, maximumSpread);
+        weapon.CurrentSpread = Mathf.Clamp(shotSpread + Mathf.Max(0f, data.bloomPerShot), baseSpread, maximumSpread);
 
         // 탄피 배출 및 다음 실탄 공급
-        bool ejected = _chamber.TryEject(out _);
-
-        TryFeedChamberFromEquippedMagazine();
+        bool ejected = chamber.TryEject(out _);
+        weapon.TryChamberRound();
 
         if (ejected)
-            EjectCasing();
+            SpentCaseEjected?.Invoke();
 
         #if UNITY_EDITOR
             if (drawShotDirection)
@@ -409,56 +446,18 @@ public sealed class PlayerWeapon : MonoBehaviour
         return true;
     }
 
- 
-    // 탄피 연출을 실행합니다
-    private void EjectCasing()
-    {
-        if (_pool == null)
-            return;
-
-        Transform ejectPoint = casingEjectPoint != null ? casingEjectPoint : muzzle;
-
-        if (ejectPoint == null)
-            return;
-
-        Casing casing = _pool.GetCasing(CasingPoolKey);
-
-        if (casing == null)
-            return;
-
-        casing.transform.SetPositionAndRotation( ejectPoint.position, ejectPoint.rotation);
-
-        Vector3 ejectDirection = (ejectPoint.right + ejectPoint.up).normalized;
-        casing.Eject(ejectDirection);
-    }
     /// <summary>
     /// 외부 슬롯의 탄창과 장착 탄창을 교환합니다.
     /// incomingSlot이 null이면 장착 탄창을 제거합니다.
     /// 약실의 탄약은 변경하지 않습니다.
     /// </summary>
-    public bool TryExchangeMagazine( ref MagazineItemInstance incomingSlot)
+    public bool TryExchangeMagazine(ref MagazineItemInstance incomingSlot)
     {
-        if ((incomingSlot != null && incomingSlot.IsReserved) ||
-        (_equippedMagazine != null && _equippedMagazine.IsReserved))
-        {
-            return false;
-        }
         if (!CanOperateAmmo || IsReloading)
             return false;
 
-        if (ReferenceEquals(incomingSlot, _equippedMagazine))
+        if (!CurrentWeapon.TryExchangeMagazine(ref incomingSlot))
             return false;
-
-        // null은 탄창 제거 요청이므로 허용합니다.
-        if (incomingSlot != null && !IsCompatibleMagazine(incomingSlot))
-        {
-            return false;
-        }
-
-        MagazineItemInstance previousMagazine = _equippedMagazine;
-
-        _equippedMagazine = incomingSlot;
-        incomingSlot = previousMagazine;
 
         unchecked
         {
@@ -473,10 +472,10 @@ public sealed class PlayerWeapon : MonoBehaviour
     //이미 실탄이 있으면 그대로 유지하고 false를 반환
     public bool TryChamberRound()
     {
-        if (!CanOperateAmmo || IsReloading || !_chamber.IsEmpty || _equippedMagazine == null)
+        if (!CanOperateAmmo || IsReloading)
             return false;
-        
-        return TryFeedChamberFromEquippedMagazine();
+
+        return CurrentWeapon.TryChamberRound();
     }
     /// <summary>
     /// 지정한 슬롯의 탄창으로 재장전을 시작합니다.
@@ -488,10 +487,10 @@ public sealed class PlayerWeapon : MonoBehaviour
             return false;
         
         MagazineItemInstance incomingMagazine = sourceSlot.Magazine;
-        if (incomingMagazine.IsReserved || (_equippedMagazine != null && _equippedMagazine.IsReserved))
+        if (incomingMagazine.IsReserved || (EquippedMagazine != null && EquippedMagazine.IsReserved))
             return false;
         
-        if (ReferenceEquals(incomingMagazine, _equippedMagazine) || !IsCompatibleMagazine(incomingMagazine))
+        if (ReferenceEquals(incomingMagazine, EquippedMagazine) || !IsCompatibleMagazine(incomingMagazine))
             return false;
         
         if (!sourceSlot.TryReserve(this))
@@ -500,7 +499,7 @@ public sealed class PlayerWeapon : MonoBehaviour
         _reloadSlot = sourceSlot;
 
         ReloadStartedWithEmptyChamber = ChamberCount == 0;
-        _reloadDuration = Mathf.Max(WeaponData.MinimumShotInterval, weaponData.reloadTime);
+        _reloadDuration = Mathf.Max(WeaponData.MinimumShotInterval, Data.reloadTime);
 
         _remainingReloadTime = _reloadDuration;
         return true;
@@ -533,50 +532,33 @@ public sealed class PlayerWeapon : MonoBehaviour
 
     // 완료 시점에 탄창 교환을 한 번만 적용합니다.
     private void CompleteReload()
-    {   
-         if (_usesInventoryReload)
+    {
+        if (!CanOperateAmmo)
+        {
+            CancelReload();
+            return;
+        }
+
+        if (_usesInventoryReload)
         {
             bool completed = _inventoryReload.TryCommit(this);
 
             CancelReload();
 
-            // 교환이 성공한 경우에만 빈 약실에 공급합니다.
-            if (completed && _chamber.IsEmpty)
-                TryFeedChamberFromEquippedMagazine();
-
-        #if UNITY_EDITOR
-                Debug.Log(
-                    $"[인벤토리 재장전] 완료 성공={completed}, " +
-                    $"장착 ID={_equippedMagazine?.InstanceId}, " +
-                    $"탄창={MagazineCount}, 약실={ChamberCount}",
-                    this);
-        #endif
+            if (completed)
+                CurrentWeapon.TryChamberRound();
 
             return;
         }
+
         MagazineSlot slot = _reloadSlot;
 
-        if (slot == null)
-            return;
-
-        MagazineItemInstance incomingMagazine = slot.Magazine;
-
-        if (!CanOperateAmmo || !IsCompatibleMagazine(incomingMagazine) || ReferenceEquals(incomingMagazine, _equippedMagazine))
+        if (slot == null ||
+            !CurrentWeapon.TryExchangeReservedSlot(slot, this))
         {
             CancelReload();
             return;
         }
-
-        if (!slot.TryExchangeReserved(this, ref _equippedMagazine))
-        {
-            CancelReload();
-            return;
-        }
-
-        // 기존 약실 탄약은 유지합니다.
-        // 비어 있을 때만 새 탄창에서 한 발을 옮깁니다.
-        if (_chamber.IsEmpty)
-            TryFeedChamberFromEquippedMagazine();
 
         unchecked
         {
@@ -584,8 +566,9 @@ public sealed class PlayerWeapon : MonoBehaviour
         }
 
         CancelReload();
-    }
 
+        CurrentWeapon.TryChamberRound();
+    }
 
     // 탄창을 변경하지 않고 예약과 진행 상태만 해제합니다.
     // 완료 전에는 실제 교환을 하지 않았으므로 되돌릴 탄창도 없습니다
@@ -621,24 +604,15 @@ public sealed class PlayerWeapon : MonoBehaviour
     }
     internal bool TryCommitInventoryMagazine(MagazineReloadReservation reservation, MagazineItemInstance expectedCurrent, MagazineItemInstance incoming)
     {
-        if (!_usesInventoryReload ||
-            !ReferenceEquals(reservation, _inventoryReload) ||
-            !reservation.IsPrepared ||
-            !CanOperateAmmo ||
-            !ReferenceEquals(_equippedMagazine, expectedCurrent) ||
-            !IsCompatibleMagazine(incoming) ||
-            !incoming.IsReservedBy(reservation))
+        if (!_usesInventoryReload || !ReferenceEquals(reservation, _inventoryReload) || !reservation.IsPrepared || !CanOperateAmmo)
         {
             return false;
         }
 
-        if (expectedCurrent != null && !expectedCurrent.IsReservedBy(reservation))
+        if (!CurrentWeapon.TryCommitReservedMagazine(reservation, expectedCurrent, incoming))
         {
             return false;
         }
-
-        // 참조만 변경합니다. 약실 공급과 UI 갱신은 아직 하지 않습니다.
-        _equippedMagazine = incoming;
 
         unchecked
         {
@@ -655,13 +629,6 @@ public sealed class PlayerWeapon : MonoBehaviour
     // 탄약 구경뿐 아니라 탄창의 결합 규격도 검사합니다.
     private bool IsCompatibleMagazine(MagazineItemInstance magazine)
     {
-        return magazine != null && weaponData != null && weaponData.IsMagazineCompatible(magazine.Data);
-    }
-
-    // 장착 탄창에서 약실로 한 발을 공급합니다.
-    // 재장전 완료 처리에서도 사용하므로 IsReloading 검사는 하지 않습니다.
-    private bool TryFeedChamberFromEquippedMagazine()
-    {
-        return _equippedMagazine != null && _equippedMagazine.TryFeedIntoChamber(_chamber);
+        return CurrentWeapon != null && CurrentWeapon.IsCompatibleMagazine(magazine);
     }
 }
