@@ -4382,9 +4382,15 @@ MonoBehaviour:
   - objectName: BloodVFX
     prefab: {fileID: 3691442656293544894, guid: 040c0ac427bd33f4db70dd970b05f7fb, type: 3}
     count: 30
-  - objectName: Casing
+  - objectName: RifleCasing
     prefab: {fileID: 6656562421845054976, guid: e076454540d9a5743a7532219170007b, type: 3}
     count: 30
+  - objectName: PistolCasing
+    prefab: {fileID: 6656562421845054976, guid: 9afabbc5112f21d4d850b5695fc4edc1, type: 3}
+    count: 20
+  - objectName: ShotgunCasing
+    prefab: {fileID: 6656562421845054976, guid: d12ab22b63b468742be4e8bead9170d2, type: 3}
+    count: 20
   - objectName: EnemyBullet
     prefab: {fileID: 8839408248613827518, guid: 27c70e668993a2c48900ee4c714a05e9, type: 3}
     count: 30
@@ -18666,7 +18672,6 @@ MonoBehaviour:
   weaponData: {fileID: 11400000, guid: 1be5d84e828603048a35d498f8aafde3, type: 2}
   reserveAmmo: {fileID: 11400000, guid: c2f1cfcda11c49e428995948a039a726, type: 2}
   casingEjectPoint: {fileID: 1449397276917864331}
-  casingPoolKey: Casing
   bulletPoolKey: EnemyBullet
   interruptReloadToAttack: 1
 --- !u!114 &2039950123

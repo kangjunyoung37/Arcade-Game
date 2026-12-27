@@ -13,3 +13,4 @@ MonoBehaviour:
   m_Name: ShotgunCaliber
   m_EditorClassIdentifier: 
   displayName: ShotgunCaliber
+  casingType: 2

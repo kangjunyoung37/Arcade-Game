@@ -13,3 +13,4 @@ MonoBehaviour:
   m_Name: RifleCaliber
   m_EditorClassIdentifier: 
   displayName: RifleCaliber
+  casingType: 0

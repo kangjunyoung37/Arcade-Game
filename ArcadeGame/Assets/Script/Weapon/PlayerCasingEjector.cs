@@ -5,7 +5,6 @@ using UnityEngine;
 [RequireComponent(typeof(PlayerWeapon))]
 public sealed class PlayerCasingEjector : MonoBehaviour
 {
-    private const string CasingPoolKey = "Casing";
 
     [Header("References")]
     [SerializeField] private Transform casingEjectPoint;
@@ -17,7 +16,7 @@ public sealed class PlayerCasingEjector : MonoBehaviour
     private ObjectPoolManager _pool;
 
     private int _pendingEjectionCount;
-
+    private string _pendingCasingPoolKey;
     private void Awake()
     {
         if (!TryGetComponent(out _weapon) ||
@@ -47,32 +46,38 @@ public sealed class PlayerCasingEjector : MonoBehaviour
             _weapon.SpentCaseEjected -= HandleSpentCaseEjected;
 
         _pendingEjectionCount = 0;
+        _pendingCasingPoolKey = null;
     }
 
     private void HandleSpentCaseEjected()
     {
-        // 최종 애니메이션 적용 이후 배출하도록 예약
+        if (_weapon == null)
+            return;
+
+        WeaponData data = _weapon.Data;
+
+        if (data == null || data.caliber == null)
+            return;
+
+        _pendingCasingPoolKey = data.caliber.CasingPoolKey;
+
         _pendingEjectionCount++;
     }
 
     private void LateUpdate()
     {
-        // 배출할 탄피가 없으면 즉시 종료
         if (_pendingEjectionCount <= 0)
             return;
 
         int count = _pendingEjectionCount;
+        string poolKey = _pendingCasingPoolKey;
 
         _pendingEjectionCount = 0;
+        _pendingCasingPoolKey = null;
 
-        if (_pool == null ||
-            !_pool.IsReady ||
-            casingEjectPoint == null)
-        {
+        if (_pool == null || !_pool.IsReady || casingEjectPoint == null || string.IsNullOrEmpty(poolKey))
             return;
-        }
 
-        // 최종 자세가 적용된 배출구 정보
         Vector3 position = casingEjectPoint.position;
         Quaternion rotation = casingEjectPoint.rotation;
 
@@ -80,13 +85,13 @@ public sealed class PlayerCasingEjector : MonoBehaviour
 
         for (int i = 0; i < count; i++)
         {
-            EjectCasing(position, rotation, direction);
+            EjectCasing(poolKey, position, rotation, direction);
         }
     }
 
-    private void EjectCasing(Vector3 position, Quaternion rotation, Vector3 direction)
+    private void EjectCasing(string poolKey, Vector3 position, Quaternion rotation, Vector3 direction)
     {
-        Casing casing = _pool.GetCasing(CasingPoolKey);
+        Casing casing = _pool.GetCasing(poolKey);
 
         if (casing == null)
             return;

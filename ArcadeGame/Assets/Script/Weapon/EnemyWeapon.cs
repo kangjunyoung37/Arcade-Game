@@ -6,7 +6,6 @@ using UnityEngine;
 public sealed class EnemyWeapon : MonoBehaviour
 {
     private const string DefaultBulletPoolKey = "EnemyBullet";
-    private const string DefaultCasingPoolKey = "Casing";
     private const float MuzzleClearanceRadius = 0.02f;
     private const float DirectionSqrEpsilon = 0.0001f;
     [Header("References")]
@@ -18,7 +17,6 @@ public sealed class EnemyWeapon : MonoBehaviour
 
     [Header("Casing")]
     [SerializeField] private Transform casingEjectPoint;
-    [SerializeField] private string casingPoolKey = DefaultCasingPoolKey;
 
     [Header("Projectile")]
     [SerializeField] private string bulletPoolKey = DefaultBulletPoolKey;
@@ -253,13 +251,19 @@ public sealed class EnemyWeapon : MonoBehaviour
 
     private void HandleSpentCaseEjected()
     {
-        if(!isActiveAndEnabled || casingEjectPoint == null || _pool == null || !_pool.IsReady) return;
-        Casing casing = _pool.GetCasing(casingPoolKey);
-        if(casing == null) return;
+        if (!isActiveAndEnabled || casingEjectPoint == null || _pool == null || !_pool.IsReady || weaponData == null || weaponData.caliber == null)
+            return;
 
-        casing.transform.SetPositionAndRotation(casingEjectPoint.position,casingEjectPoint.rotation);
+        string poolKey = weaponData.caliber.CasingPoolKey;
 
-        casing.Eject(casingEjectPoint.forward);    
+        Casing casing = _pool.GetCasing(poolKey);
+
+        if (casing == null)
+            return;
+
+        casing.transform.SetPositionAndRotation(casingEjectPoint.position, casingEjectPoint.rotation);
+
+        casing.Eject(casingEjectPoint.forward);
     }
 
     private void OnDestroy()

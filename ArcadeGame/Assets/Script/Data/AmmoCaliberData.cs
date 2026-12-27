@@ -3,7 +3,7 @@ using UnityEngine;
 [CreateAssetMenu(fileName = "NewAmmoCaliber", menuName = "Shooting/Ammo Caliber Data")]
 public class AmmoCaliberData : ScriptableObject
 {
-    private const string RifleCasingKey = "Casing";
+    private const string RifleCasingKey = "RifleCasing";
     private const string PistolCasingKey = "PistolCasing";
     private const string ShotgunCasingKey = "ShotgunCasing";
 
