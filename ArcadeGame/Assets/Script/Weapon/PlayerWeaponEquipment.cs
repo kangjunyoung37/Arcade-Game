@@ -89,7 +89,7 @@ public sealed class PlayerWeaponEquipment : MonoBehaviour
             return false;
 
         ActiveSlot = slot;
-        _visualController.Show(slot);
+        _visualController.Show(slot, true);
 
     #if UNITY_EDITOR || DEVELOPMENT_BUILD
         Debug.Log(

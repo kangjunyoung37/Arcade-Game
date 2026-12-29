@@ -7,12 +7,18 @@ public sealed class WeaponModelView : MonoBehaviour
     [SerializeField] private Transform muzzlePoint;
     [SerializeField] private Transform ejectPoint;
 
-    [Header("Animation")]
+    [Header("Weapon Animation")]
     [SerializeField] private WeaponAnimationView weaponAnimation;
+
+    [Header("Character Animation")]
+    [SerializeField] private AnimatorOverrideController playerAnimationOverride;
 
     public Transform MuzzlePoint => muzzlePoint;
     public Transform EjectPoint => ejectPoint;
+
     public WeaponAnimationView WeaponAnimation => weaponAnimation;
+
+    public AnimatorOverrideController PlayerAnimationOverride => playerAnimationOverride;
 
     public bool IsConfigured =>
         muzzlePoint != null &&

@@ -94,6 +94,11 @@ public sealed class PlayerWeaponController : MonoBehaviour
             return;
         }
 
+        if (_playerWeapon.IsDrawing)
+        {
+            CancelBurst(now);
+            return;
+        }
         // 재장전 진행
         if (_playerWeapon.IsReloading)
         {

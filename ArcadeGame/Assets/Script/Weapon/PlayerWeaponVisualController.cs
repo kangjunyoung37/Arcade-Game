@@ -95,10 +95,11 @@ public sealed class PlayerWeaponVisualController : MonoBehaviour
                view.IsConfigured &&
                muzzle != null &&
                casingEjectPoint != null &&
-               _combatAnimation != null;
+               _combatAnimation != null &&
+               _combatAnimation.isActiveAndEnabled;
     }
 
-    public void Show(PlayerWeaponSlot slot)
+    public void Show(PlayerWeaponSlot slot, bool playDraw = false)
     {
         if (!CanShow(slot))
             return;
@@ -108,14 +109,28 @@ public sealed class PlayerWeaponVisualController : MonoBehaviour
         if (_activeView == nextView)
             return;
 
+        _combatAnimation.ApplyAnimationOverride(nextView.PlayerAnimationOverride);
+
+        if (playDraw && _activeView != null)
+        {
+            _combatAnimation.PlayDraw(() => ActivateView(nextView));
+            return;
+        }
+
+        ActivateView(nextView);
+    }
+
+    private void ActivateView(WeaponModelView nextView)
+    {
+        if (nextView == null)
+            return;
+
         nextView.SetVisible(true);
 
         AttachPoint(muzzle, nextView.MuzzlePoint);
-
         AttachPoint(casingEjectPoint, nextView.EjectPoint);
 
-        _combatAnimation.BindWeaponAnimation(
-            nextView.WeaponAnimation);
+        _combatAnimation.BindWeaponAnimation(nextView.WeaponAnimation);
 
         if (_activeView != null)
             _activeView.SetVisible(false);

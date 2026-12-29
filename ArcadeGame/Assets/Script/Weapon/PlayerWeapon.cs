@@ -64,13 +64,14 @@ public sealed class PlayerWeapon : MonoBehaviour
     public float ReloadElapsedSeconds => IsReloading ? Mathf.Clamp(_reloadDuration - _remainingReloadTime, 0f, _reloadDuration) : 0f;
 
     public bool IsReloading => _reloadSlot != null || _usesInventoryReload;
-
+    public bool IsDrawing { get; internal set; }
     public bool ReloadStartedWithEmptyChamber { get; private set; }
 
     public uint MagazineRevision { get; private set; }
 
     private bool CanOperateAmmo =>
         isActiveAndEnabled &&
+        !IsDrawing &&
         CurrentWeapon != null &&
         Data != null &&
         Data.caliber != null &&
@@ -104,7 +105,7 @@ public sealed class PlayerWeapon : MonoBehaviour
 
     internal bool TryEquip(WeaponItemInstance nextWeapon)
     {
-        if (!isActiveAndEnabled || IsReloading || _inventoryReload.IsPrepared)
+        if (!isActiveAndEnabled || IsReloading || IsDrawing || _inventoryReload.IsPrepared)
             return false;
 
         if (nextWeapon == null || ReferenceEquals(CurrentWeapon, nextWeapon))
@@ -623,6 +624,8 @@ public sealed class PlayerWeapon : MonoBehaviour
     }
     private void OnDisable()
     {
+        IsDrawing = false;
+
         CancelReload();
         PublishStateIfChanged();
     }

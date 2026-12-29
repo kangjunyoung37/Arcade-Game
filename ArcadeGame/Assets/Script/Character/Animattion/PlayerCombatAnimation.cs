@@ -15,6 +15,7 @@ public sealed class PlayerCombatAnimation : MonoBehaviour
     private static readonly int ActionTimeHash = Animator.StringToHash("ActionTime");
     private static readonly int ReloadHash = Animator.StringToHash("UpperBody.Reload");
     private static readonly int EmptyReloadHash = Animator.StringToHash("UpperBody.EmptyReload");
+    private static readonly int DrawHash = Animator.StringToHash("UpperBody.Draw");
 
     [Header("References")]
     [SerializeField] private Animator characterAnimator;
@@ -48,10 +49,13 @@ public sealed class PlayerCombatAnimation : MonoBehaviour
 
     private PlayerWeapon _weapon;
     private Character _character;
-
+    private RuntimeAnimatorController _defaultController;
+    private RuntimeAnimatorController _baseController;
     private int _upperLayerIndex;
     private int _fireLayerIndex;
     private int _currentReloadHash;
+    private int _drawStartFrame = -1;
+    private System.Action _changeDrawModel;
     private bool _configured;
     private bool _isFiring;
     private bool _isReloading;
@@ -76,7 +80,10 @@ public sealed class PlayerCombatAnimation : MonoBehaviour
             enabled = false;
             return;
         }
+        
+        _defaultController = characterAnimator.runtimeAnimatorController;
 
+        _baseController = _defaultController is AnimatorOverrideController overrideController ? overrideController.runtimeAnimatorController : _defaultController;
         // 레이어 인덱스 캐싱
         _upperLayerIndex = characterAnimator.GetLayerIndex(UpperLayerName);
 
@@ -86,12 +93,11 @@ public sealed class PlayerCombatAnimation : MonoBehaviour
             _upperLayerIndex >= 0 &&
             _fireLayerIndex >= 0 &&
 
-            // 재장전 레이어 검사
             characterAnimator.HasState(_upperLayerIndex, EmptyHash) &&
             characterAnimator.HasState(_upperLayerIndex, ReloadHash) &&
             characterAnimator.HasState(_upperLayerIndex, EmptyReloadHash) &&
-           
-            // 사격 레이어 검사
+            characterAnimator.HasState(_upperLayerIndex, DrawHash) &&
+
             characterAnimator.HasState(_fireLayerIndex, FireHash) &&
             HasFloatParameter(ActionTimeHash);
 
@@ -123,13 +129,29 @@ public sealed class PlayerCombatAnimation : MonoBehaviour
 
     private void Update()
     {
-        if (!_configured || characterAnimator == null || !characterAnimator.isActiveAndEnabled)
+        if (!_configured)
             return;
+
+        if (characterAnimator == null || !characterAnimator.isActiveAndEnabled || _weapon == null || !_weapon.isActiveAndEnabled)
+        {
+            if (_drawStartFrame >= 0)
+                FinishDraw();
+            return;
+        }
 
         float deltaTime = Time.deltaTime;
 
         if (deltaTime <= Epsilon)
             return;
+
+        if (!_weapon.IsDrawing && _drawStartFrame >= 0)
+            FinishDraw();
+
+        if (_weapon.IsDrawing)
+        {
+            UpdateDrawAnimation();
+            return;
+        }
 
         bool canAnimate =
             _weapon != null &&
@@ -187,7 +209,81 @@ public sealed class PlayerCombatAnimation : MonoBehaviour
 
         UpdateLayerWeight(deltaTime);
     }
+    public void PlayDraw() => PlayDraw(null);
 
+    public void PlayDraw(System.Action changeModel)
+    {
+        if (!_configured ||
+            !isActiveAndEnabled ||
+            characterAnimator == null ||
+            !characterAnimator.isActiveAndEnabled ||
+            _weapon == null ||
+            !_weapon.isActiveAndEnabled ||
+            _weapon.IsReloading ||
+            _weapon.IsDrawing)
+        {
+            changeModel?.Invoke();
+            return;
+        }
+
+        ResetAnimation();
+        _changeDrawModel = changeModel;
+        _weapon.IsDrawing = true;
+        _drawStartFrame = Time.frameCount;
+
+        characterAnimator.SetLayerWeight(_fireLayerIndex, 0f);
+        characterAnimator.SetLayerWeight(_upperLayerIndex, 0.001f);
+
+        characterAnimator.Play(DrawHash, _upperLayerIndex, 0f);
+    }
+    private void UpdateDrawAnimation()
+    {
+        if (Time.frameCount == _drawStartFrame)
+            return;
+
+        AnimatorStateInfo state = characterAnimator.GetCurrentAnimatorStateInfo(_upperLayerIndex);
+
+        if (state.fullPathHash != DrawHash)
+        {
+            FinishDraw();
+            return;
+        }
+
+        float t = Mathf.Clamp01(state.normalizedTime);
+        // 총이 등에 놓이고 오른손을 편 순간에만 모델을 교체합니다.
+        if (t >= 0.48f)
+            CommitDrawModel();
+
+        // 하체와 기본 조준은 계속 재생되므로 현재 자세에 맞춰 가중치를 보간합니다.
+        float enter = Mathf.SmoothStep(0f, 1f, t / 0.10f);
+        float exit = Mathf.SmoothStep(0f, 1f, (1f - t) / 0.15f);
+        characterAnimator.SetLayerWeight(_upperLayerIndex, enter * exit);
+        if (t >= 1f)
+            FinishDraw();
+    }
+
+    private void CommitDrawModel()
+    {
+        var change = _changeDrawModel;
+        _changeDrawModel = null;
+        change?.Invoke();
+    }
+    private void FinishDraw()
+    {
+        _drawStartFrame = -1;
+        CommitDrawModel();
+        if (_weapon != null)
+            _weapon.IsDrawing = false;
+
+        _currentLayerWeight = 0f;
+
+        if (characterAnimator == null || !characterAnimator.isActiveAndEnabled)
+            return;
+
+        characterAnimator.SetLayerWeight(_upperLayerIndex, 0f);
+
+        characterAnimator.Play(EmptyHash, _upperLayerIndex, 0f);
+    }
     private void HandleFired(Vector3 shotPosition, float shotSpread)
     {
         if (!_configured ||
@@ -313,6 +409,10 @@ public sealed class PlayerCombatAnimation : MonoBehaviour
 
     private void ResetAnimation()
     {
+        _drawStartFrame = -1;
+        CommitDrawModel();
+        if (_weapon != null)
+            _weapon.IsDrawing = false;
         _isFiring = false;
         _isReloading = false;
 
@@ -382,6 +482,39 @@ public sealed class PlayerCombatAnimation : MonoBehaviour
         {
             weaponAnimation.PlayReload(emptyChamber, progress);
         }
+    }
+    public void ApplyAnimationOverride(AnimatorOverrideController controller)
+    {
+        if (!_configured || characterAnimator == null)
+            return;
+
+        RuntimeAnimatorController targetController = _defaultController;
+
+        if (controller != null)
+        {
+            if (controller.runtimeAnimatorController == _baseController)
+            {
+                targetController = controller;
+            }
+            else
+            {
+        #if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    Debug.LogError(
+                        $"{controller.name}의 Base Controller가 일치하지 않습니다.",
+                        this);
+        #endif
+            }
+        }
+
+        if (targetController == null)
+            return;
+
+        if (characterAnimator.runtimeAnimatorController != targetController)
+        {
+            characterAnimator.runtimeAnimatorController = targetController;
+        }
+
+        ResetAnimation();
     }
     public void BindWeaponAnimation(WeaponAnimationView newWeaponAnimation)
     {
